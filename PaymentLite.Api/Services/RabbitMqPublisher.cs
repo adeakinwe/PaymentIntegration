@@ -5,10 +5,13 @@ using RabbitMQ.Client;
 
 namespace PaymentLite.Api.Services
 {
-    public class RabbitMqPublisher
+    public class RabbitMqPublisher : IAsyncDisposable
     {
         private readonly RabbitMqConnectionService _connectionService;
         private readonly RabbitMqOptions _options;
+
+        private IChannel? _channel;
+        private readonly SemaphoreSlim _publishLock = new(1, 1);
 
         public RabbitMqPublisher(
             RabbitMqConnectionService connectionService,
@@ -18,40 +21,78 @@ namespace PaymentLite.Api.Services
             _options = options.Value;
         }
 
-        public async Task PublishTestMessageAsync(CancellationToken cancellationToken = default)
+        public async Task PublishAsync(
+            long outboxMessageId,
+            string payload,
+            string messageType,
+            CancellationToken cancellationToken = default)
         {
-            var message = new
+            await _publishLock.WaitAsync(cancellationToken);
+
+            try
+            {
+                if (_channel == null || !_channel.IsOpen)
+                {
+                    var channelOptions = new CreateChannelOptions(
+                        publisherConfirmationsEnabled: true,
+                        publisherConfirmationTrackingEnabled: true);
+
+                    _channel = await _connectionService.Connection
+                        .CreateChannelAsync(
+                            channelOptions,
+                            cancellationToken);
+                }
+
+                var body = Encoding.UTF8.GetBytes(payload);
+
+                var properties = new BasicProperties
+                {
+                    ContentType = "application/json",
+                    Persistent = true,
+                    MessageId = outboxMessageId.ToString(),
+                    Type = messageType
+                };
+
+                await _channel.BasicPublishAsync(
+                    exchange: string.Empty,
+                    routingKey: _options.QueueName,
+                    mandatory: true,
+                    basicProperties: properties,
+                    body: body,
+                    cancellationToken: cancellationToken);
+            }
+            finally
+            {
+                _publishLock.Release();
+            }
+        }
+
+        // Retain this temporarily if your test controller still uses it.
+        public Task PublishTestMessageAsync(
+            CancellationToken cancellationToken = default)
+        {
+            var payload = JsonSerializer.Serialize(new
             {
                 Message = "Hello from PaymentIntegration",
                 CreatedAt = DateTime.UtcNow
-            };
+            });
 
-            var body = Encoding.UTF8.GetBytes(
-                JsonSerializer.Serialize(message));
+            return PublishAsync(
+                0,
+                payload,
+                "TestMessage",
+                cancellationToken);
+        }
 
-            var properties = new BasicProperties
+        public async ValueTask DisposeAsync()
+        {
+            if (_channel != null)
             {
-                ContentType = "application/json",
-                Persistent = true,
-                MessageId = Guid.NewGuid().ToString()
-            };
+                await _channel.DisposeAsync();
+                _channel = null;
+            }
 
-            var channelOptions = new CreateChannelOptions(
-                publisherConfirmationsEnabled: true,
-                publisherConfirmationTrackingEnabled: true);
-
-            await using var channel =
-                await _connectionService.Connection.CreateChannelAsync(
-                    channelOptions,
-                    cancellationToken);
-
-            await channel.BasicPublishAsync(
-                exchange: string.Empty,
-                routingKey: _options.QueueName,
-                mandatory: true,
-                basicProperties: properties,
-                body: body,
-                cancellationToken: cancellationToken);
+            _publishLock.Dispose();
         }
     }
 }

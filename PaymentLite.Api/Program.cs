@@ -69,7 +69,7 @@ builder.Services.AddScoped<IPaymentRepository, PaymentRepository>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<IIdempotencyRepository, IdempotencyRepository>();
 builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
-builder.Services.AddHostedService<OutboxProcessor>();
+//builder.Services.AddHostedService<OutboxProcessor>();
 
 //Register RabbitMQ Services
 builder.Services.Configure<RabbitMqOptions>(
@@ -81,6 +81,7 @@ builder.Services.AddHostedService(provider =>
     provider.GetRequiredService<RabbitMqConnectionService>());
 
 builder.Services.AddSingleton<RabbitMqPublisher>();
+builder.Services.AddHostedService<OutboxPublisher>();
 
 var app = builder.Build();
 var env = app.Environment;
