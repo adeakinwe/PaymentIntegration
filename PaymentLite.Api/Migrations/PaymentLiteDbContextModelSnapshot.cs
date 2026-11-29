@@ -115,6 +115,9 @@ namespace PaymentLite.Api.Migrations
                     b.Property<DateTime?>("ProcessedAt")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<DateTime?>("PublishedAt")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)

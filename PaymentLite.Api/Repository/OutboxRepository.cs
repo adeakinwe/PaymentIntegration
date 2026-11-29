@@ -30,6 +30,16 @@ namespace PaymentLite.Api.Repository
             .OrderBy(m => m.CreatedAt).Take(batchSize).ToListAsync(cancellationToken);
         }
 
+        public async Task MarkAsPublishedAsync(OutboxMessage outboxMessage, CancellationToken cancellationToken = default)
+        {            
+            outboxMessage.Status = "Published";
+            outboxMessage.PublishedAt = DateTime.UtcNow;
+            outboxMessage.NextAttemptAt = null;
+            outboxMessage.LastError = null;
+
+            await SaveChangesAsync();
+        }
+
         public async Task SaveChangesAsync(CancellationToken cancellationToken = default)
         {
             await _context.SaveChangesAsync(cancellationToken);
