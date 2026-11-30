@@ -13,7 +13,9 @@ namespace PaymentLite.Api.Migrations
 {
     [DbContext(typeof(PaymentLiteDbContext))]
     [Migration("20261008084054_initmigration")]
+#pragma warning disable CS8981 // The type name only contains lower-cased ascii characters. Such names may become reserved for the language.
     partial class initmigration
+#pragma warning restore CS8981 // The type name only contains lower-cased ascii characters. Such names may become reserved for the language.
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)

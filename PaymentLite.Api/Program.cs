@@ -82,6 +82,7 @@ builder.Services.AddHostedService(provider =>
 
 builder.Services.AddSingleton<RabbitMqPublisher>();
 builder.Services.AddHostedService<OutboxPublisher>();
+builder.Services.AddHostedService<PaymentConsumer>();
 
 var app = builder.Build();
 var env = app.Environment;

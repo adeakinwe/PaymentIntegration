@@ -7,7 +7,9 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace PaymentLite.Api.Migrations
 {
     /// <inheritdoc />
+#pragma warning disable IDE1006 // Naming Styles
     public partial class mgrn_addIdempotency : Migration
+#pragma warning restore IDE1006 // Naming Styles
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)

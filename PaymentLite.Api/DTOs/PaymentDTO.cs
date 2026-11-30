@@ -2,19 +2,37 @@ namespace PaymentLite.Api.DTOs
 {
     public class PaymentRequest
     {
+#pragma warning disable IDE1006 // Naming Styles
         public long senderId { get; set; }
+#pragma warning restore IDE1006 // Naming Styles
+#pragma warning disable IDE1006 // Naming Styles
         public long receiverId { get; set; }
+#pragma warning restore IDE1006 // Naming Styles
+#pragma warning disable IDE1006 // Naming Styles
         public decimal amount { get; set; }
+#pragma warning restore IDE1006 // Naming Styles
+#pragma warning disable IDE1006 // Naming Styles
         public string email { get; set; } = null!;
+#pragma warning restore IDE1006 // Naming Styles
     }
 
     public class PaymentResponse
     {
+#pragma warning disable IDE1006 // Naming Styles
         public long senderId { get; set; }
+#pragma warning restore IDE1006 // Naming Styles
+#pragma warning disable IDE1006 // Naming Styles
         public long receiverId { get; set; }
+#pragma warning restore IDE1006 // Naming Styles
+#pragma warning disable IDE1006 // Naming Styles
         public decimal amount { get; set; }
+#pragma warning restore IDE1006 // Naming Styles
+#pragma warning disable IDE1006 // Naming Styles
         public string status { get; set; } = null!;
+#pragma warning restore IDE1006 // Naming Styles
+#pragma warning disable IDE1006 // Naming Styles
         public DateTime dateCreated { get; set; }
+#pragma warning restore IDE1006 // Naming Styles
     }
 
     public class PaymentGatewayResponse

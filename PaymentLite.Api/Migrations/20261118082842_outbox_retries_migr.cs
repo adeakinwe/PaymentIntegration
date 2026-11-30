@@ -6,7 +6,9 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace PaymentLite.Api.Migrations
 {
     /// <inheritdoc />
+#pragma warning disable IDE1006 // Naming Styles
     public partial class outbox_retries_migr : Migration
+#pragma warning restore IDE1006 // Naming Styles
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
