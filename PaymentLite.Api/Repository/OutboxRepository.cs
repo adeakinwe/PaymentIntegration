@@ -19,6 +19,11 @@ namespace PaymentLite.Api.Repository
             await _context.OutboxMessages.AddAsync(message);
         }
 
+        public Task<OutboxMessage?> GetByIdAsync(long id, CancellationToken cancellationToken = default)
+        {
+            return _context.OutboxMessages.Where(m => m.Id == id).FirstOrDefaultAsync(cancellationToken);
+        }
+
         public async Task<List<OutboxMessage>> GetPendingMessagesAsync(int batchSize, CancellationToken cancellationToken = default)
         {
             DateTime now = DateTime.UtcNow;

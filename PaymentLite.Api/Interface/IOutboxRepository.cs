@@ -11,6 +11,9 @@ namespace PaymentLite.Api.Interface
             int batchSize,
             CancellationToken cancellationToken = default);
 
+        Task<OutboxMessage?> GetByIdAsync(
+            long id,
+            CancellationToken cancellationToken = default);
         Task MarkAsPublishedAsync(
             OutboxMessage outboxMessage, CancellationToken cancellationToken = default);
 

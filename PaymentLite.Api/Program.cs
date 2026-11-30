@@ -70,6 +70,7 @@ builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<IIdempotencyRepository, IdempotencyRepository>();
 builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
 //builder.Services.AddHostedService<OutboxProcessor>();
+builder.Services.AddScoped<PaymentMessageHandler>();
 
 //Register RabbitMQ Services
 builder.Services.Configure<RabbitMqOptions>(
