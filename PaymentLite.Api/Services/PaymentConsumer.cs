@@ -1,7 +1,4 @@
-
-using System.Text;
 using Microsoft.Extensions.Options;
-//using PaymentLite.Api.Configurations;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 
@@ -10,15 +7,18 @@ namespace PaymentLite.Api.Services
     public class PaymentConsumer : BackgroundService
     {
         private readonly RabbitMqConnectionService _connectionService;
+        private readonly IServiceScopeFactory _scopeFactory;
         private readonly RabbitMqOptions _options;
         private readonly ILogger<PaymentConsumer> _logger;
 
         public PaymentConsumer(
             RabbitMqConnectionService connectionService,
+            IServiceScopeFactory scopeFactory,
             IOptions<RabbitMqOptions> options,
             ILogger<PaymentConsumer> logger)
         {
             _connectionService = connectionService;
+            _scopeFactory = scopeFactory;
             _options = options.Value;
             _logger = logger;
         }
@@ -31,7 +31,7 @@ namespace PaymentLite.Api.Services
                     .CreateChannelAsync(
                         cancellationToken: stoppingToken);
 
-            // Limit unacknowledged deliveries to one.
+            // Process one message at a time.
             await channel.BasicQosAsync(
                 prefetchSize: 0,
                 prefetchCount: 1,
@@ -42,23 +42,78 @@ namespace PaymentLite.Api.Services
 
             consumer.ReceivedAsync += async (_, eventArgs) =>
             {
-                // Copy the message body before leaving the callback.
-                var body = eventArgs.Body.ToArray();
-
-                var message = Encoding.UTF8.GetString(body);
+                var messageId = eventArgs.BasicProperties.MessageId;
 
                 _logger.LogInformation(
-                    "RabbitMQ message received. " +
-                    "MessageId: {MessageId}, Type: {MessageType}, " +
-                    "Redelivered: {Redelivered}, Payload: {Payload}",
-                    eventArgs.BasicProperties.MessageId,
-                    eventArgs.BasicProperties.Type,
-                    eventArgs.Redelivered,
-                    message);
+                    "Received RabbitMQ message {MessageId}. Redelivered: {Redelivered}",
+                    messageId,
+                    eventArgs.Redelivered);
 
-                // Deliberately no ACK or NACK yet.
-                // We will acknowledge only after payment processing.
-                await Task.CompletedTask;
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(messageId))
+                    {
+                        throw new InvalidOperationException(
+                            "RabbitMQ message has no MessageId.");
+                    }
+
+                    // Create a fresh scope for this delivery.
+                    using var scope = _scopeFactory.CreateScope();
+
+                    var handler = scope.ServiceProvider
+                        .GetRequiredService<PaymentMessageHandler>();
+
+                    await handler.HandleAsync(
+                        messageId,
+                        stoppingToken);
+
+                    // ACK only after the handler has completed.
+                    await channel.BasicAckAsync(
+                        deliveryTag: eventArgs.DeliveryTag,
+                        multiple: false,
+                        cancellationToken: stoppingToken);
+
+                    _logger.LogInformation(
+                        "Message {MessageId} successfully acknowledged.",
+                        messageId);
+                }
+                catch (OperationCanceledException)
+                    when (stoppingToken.IsCancellationRequested)
+                {
+                    // Leave unacknowledged.
+                    // RabbitMQ will redeliver when the channel closes.
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(
+                        ex,
+                        "Processing failed for message {MessageId}.",
+                        messageId);
+
+                    try
+                    {
+                        // Temporary retry strategy.
+                        await Task.Delay(
+                            TimeSpan.FromSeconds(5),
+                            stoppingToken);
+
+                        await channel.BasicNackAsync(
+                            deliveryTag: eventArgs.DeliveryTag,
+                            multiple: false,
+                            requeue: true,
+                            cancellationToken: stoppingToken);
+
+                        _logger.LogWarning(
+                            "Message {MessageId} rejected and requeued.",
+                            messageId);
+                    }
+                    catch (OperationCanceledException)
+                        when (stoppingToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                }
             };
 
             await channel.BasicConsumeAsync(
@@ -68,7 +123,7 @@ namespace PaymentLite.Api.Services
                 cancellationToken: stoppingToken);
 
             _logger.LogInformation(
-                "Payment consumer listening on queue {QueueName}.",
+                "Payment consumer listening on {QueueName}.",
                 _options.QueueName);
 
             try
