@@ -32,7 +32,7 @@ namespace PaymentLite.Api.Controllers
 
                 if (payment != null)
                 {
-                    return Ok(new { success = true, result = payment, message = "payment succesful" });
+                    return Ok(new { success = true, result = payment, message = "payment initiated" });
                 }
                 return NotFound(new { success = false, message = "payment not successful" });
             }

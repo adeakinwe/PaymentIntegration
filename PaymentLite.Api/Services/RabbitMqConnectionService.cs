@@ -9,6 +9,10 @@ public class RabbitMqConnectionService : IHostedService, IAsyncDisposable
 
     private IConnection? _connection;
 
+    private const string DeadLetterExchange = "payment.dlx";
+    private const string DeadLetterQueue = "payment.initialization.dlq";
+    private const string DeadLetterRoutingKey = "payment.initialization.dead";
+
     public IConnection Connection =>
         _connection ?? throw new InvalidOperationException(
             "RabbitMQ connection has not been established.");
@@ -39,21 +43,48 @@ public class RabbitMqConnectionService : IHostedService, IAsyncDisposable
         _connection = await factory.CreateConnectionAsync(
             cancellationToken);
 
-        // Create a channel to declare the queue.
         await using var channel =
             await _connection.CreateChannelAsync(
                 cancellationToken: cancellationToken);
 
+        // 1. Declare the existing main payment queue.
         await channel.QueueDeclareAsync(
             queue: _options.QueueName,
             durable: true,
             exclusive: false,
             autoDelete: false,
-            arguments: null);
+            arguments: null,
+            cancellationToken: cancellationToken);
+
+        // 2. Declare the dead-letter exchange.
+        await channel.ExchangeDeclareAsync(
+            exchange: DeadLetterExchange,
+            type: ExchangeType.Direct,
+            durable: true,
+            autoDelete: false,
+            arguments: null,
+            cancellationToken: cancellationToken);
+
+        // 3. Declare the dead-letter queue.
+        await channel.QueueDeclareAsync(
+            queue: DeadLetterQueue,
+            durable: true,
+            exclusive: false,
+            autoDelete: false,
+            arguments: null,
+            cancellationToken: cancellationToken);
+
+        // 4. Bind the dead-letter queue to the exchange.
+        await channel.QueueBindAsync(
+            queue: DeadLetterQueue,
+            exchange: DeadLetterExchange,
+            routingKey: DeadLetterRoutingKey,
+            cancellationToken: cancellationToken);
 
         _logger.LogInformation(
-            "Connected to RabbitMQ. Queue: {QueueName}",
-            _options.QueueName);
+            "Connected to RabbitMQ. Main queue: {QueueName}, DLQ: {DeadLetterQueue}",
+            _options.QueueName,
+            DeadLetterQueue);
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
