@@ -94,5 +94,41 @@ namespace PaymentLite.Api.Services
 
             _publishLock.Dispose();
         }
+
+        public async Task PublishToDeadLetterQueueAsync(
+            byte[] body,
+            IReadOnlyBasicProperties originalProperties,
+            CancellationToken cancellationToken = default)
+        {
+            await using var channel =
+                await _connectionService.Connection.CreateChannelAsync(
+                    new CreateChannelOptions(
+                        publisherConfirmationsEnabled: true,
+                        publisherConfirmationTrackingEnabled: true),
+                    cancellationToken: cancellationToken);
+
+            var properties = new BasicProperties
+            {
+                Persistent = true,
+                MessageId = originalProperties.MessageId,
+                Type = originalProperties.Type,
+                ContentType = originalProperties.ContentType,
+                Headers = originalProperties.Headers is null
+                    ? new Dictionary<string, object?>()
+                    : new Dictionary<string, object?>(
+                        originalProperties.Headers)
+            };
+
+            properties.Headers["x-terminal-reason"] =
+                "Maximum retry attempts exceeded";
+
+            await channel.BasicPublishAsync(
+                exchange: "payment.dlx",
+                routingKey: "payment.initialization.dead",
+                mandatory: true,
+                basicProperties: properties,
+                body: body,
+                cancellationToken: cancellationToken);
+        }
     }
 }

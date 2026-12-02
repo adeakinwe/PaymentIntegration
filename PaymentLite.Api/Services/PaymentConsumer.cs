@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
+using System.Collections;
+using System.Text;
 
 namespace PaymentLite.Api.Services
 {
@@ -10,17 +12,21 @@ namespace PaymentLite.Api.Services
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly RabbitMqOptions _options;
         private readonly ILogger<PaymentConsumer> _logger;
+        private readonly RabbitMqPublisher _publisher;
+        private const string RetryQueueName = "payment.initialization.retry";
 
         public PaymentConsumer(
             RabbitMqConnectionService connectionService,
             IServiceScopeFactory scopeFactory,
             IOptions<RabbitMqOptions> options,
-            ILogger<PaymentConsumer> logger)
+            ILogger<PaymentConsumer> logger,
+            RabbitMqPublisher publisher)
         {
             _connectionService = connectionService;
             _scopeFactory = scopeFactory;
             _options = options.Value;
             _logger = logger;
+            _publisher = publisher;
         }
 
         protected override async Task ExecuteAsync(
@@ -88,30 +94,40 @@ namespace PaymentLite.Api.Services
                 {
                     _logger.LogError(
                         ex,
-                        "Processing failed for message {MessageId}.",
+                        "Failed to process payment message {MessageId}",
                         messageId);
 
-                    try
+                    var retryCount = GetRetryCount(
+                        eventArgs.BasicProperties.Headers);
+
+                    _logger.LogInformation(
+                    "Processing message {MessageId}. Retry count: {RetryCount}",
+                    messageId,
+                    retryCount);
+
+                    if (retryCount >= 3)
                     {
-                        // Temporary retry strategy.
-                        await Task.Delay(
-                            TimeSpan.FromSeconds(5),
+                        await _publisher.PublishToDeadLetterQueueAsync(
+                            eventArgs.Body.ToArray(),
+                            eventArgs.BasicProperties,
                             stoppingToken);
 
-                        await channel.BasicNackAsync(
-                            deliveryTag: eventArgs.DeliveryTag,
+                        await channel.BasicAckAsync(
+                            eventArgs.DeliveryTag,
                             multiple: false,
-                            requeue: false,
                             cancellationToken: stoppingToken);
 
                         _logger.LogWarning(
-                            "Message {MessageId} rejected and requeued.",
-                            messageId);
+                            "Message {MessageId} moved to DLQ after {RetryCount} retries",
+                            messageId,
+                            retryCount);
                     }
-                    catch (OperationCanceledException)
-                        when (stoppingToken.IsCancellationRequested)
+                    else
                     {
-                        throw;
+                        await channel.BasicNackAsync(
+                            deliveryTag: eventArgs.DeliveryTag,
+                            multiple: false,
+                            requeue: false);
                     }
                 }
             };
@@ -137,6 +153,46 @@ namespace PaymentLite.Api.Services
             {
                 // Normal application shutdown.
             }
+        }
+
+        private static int GetRetryCount(IDictionary<string, object?>? headers)
+        {
+            if (headers is null ||
+                !headers.TryGetValue("x-death", out var deathHeader) ||
+                deathHeader is not IEnumerable deaths)
+            {
+                return 0;
+            }
+
+            long retryCount = 0;
+
+            foreach (var death in deaths)
+            {
+                if (death is not IDictionary entry)
+                    continue;
+
+                var queue = GetHeaderText(entry["queue"]);
+                var reason = GetHeaderText(entry["reason"]);
+
+                if (queue == RetryQueueName &&
+                    reason == "expired" &&
+                    entry["count"] is not null)
+                {
+                    retryCount += Convert.ToInt64(entry["count"]);
+                }
+            }
+
+            return (int)Math.Min(retryCount, int.MaxValue);
+        }
+
+        private static string? GetHeaderText(object? value)
+        {
+            return value switch
+            {
+                byte[] bytes => Encoding.UTF8.GetString(bytes),
+                string text => text,
+                _ => null
+            };
         }
     }
 }
