@@ -101,7 +101,7 @@ namespace PaymentLite.Api.Services
                         await channel.BasicNackAsync(
                             deliveryTag: eventArgs.DeliveryTag,
                             multiple: false,
-                            requeue: true,
+                            requeue: false,
                             cancellationToken: stoppingToken);
 
                         _logger.LogWarning(

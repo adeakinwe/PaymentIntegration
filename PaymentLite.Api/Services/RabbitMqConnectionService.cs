@@ -12,6 +12,9 @@ public class RabbitMqConnectionService : IHostedService, IAsyncDisposable
     private const string DeadLetterExchange = "payment.dlx";
     private const string DeadLetterQueue = "payment.initialization.dlq";
     private const string DeadLetterRoutingKey = "payment.initialization.dead";
+    private const string RetryQueue = "payment.initialization.retry";
+    private const string RetryRoutingKey = "payment.initialization.retry";
+    private const int RetryDelayMilliseconds = 10000;
 
     public IConnection Connection =>
         _connection ?? throw new InvalidOperationException(
@@ -79,6 +82,27 @@ public class RabbitMqConnectionService : IHostedService, IAsyncDisposable
             queue: DeadLetterQueue,
             exchange: DeadLetterExchange,
             routingKey: DeadLetterRoutingKey,
+            cancellationToken: cancellationToken);
+
+        // 5. Declare the retry queue
+        await channel.QueueDeclareAsync(
+            queue: RetryQueue,
+            durable: true,
+            exclusive: false,
+            autoDelete: false,
+            arguments: new Dictionary<string, object?>
+            {
+                ["x-message-ttl"] = RetryDelayMilliseconds,
+                ["x-dead-letter-exchange"] = "",
+                ["x-dead-letter-routing-key"] = _options.QueueName
+            },
+            cancellationToken: cancellationToken);
+
+        // 6. Bind the retry queue to the exchange
+        await channel.QueueBindAsync(
+            queue: RetryQueue,
+            exchange: DeadLetterExchange,
+            routingKey: RetryRoutingKey,
             cancellationToken: cancellationToken);
 
         _logger.LogInformation(
