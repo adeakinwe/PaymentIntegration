@@ -31,5 +31,7 @@ namespace PaymentLite.Api.Models
         public string? LastError { get; set; }
         public DateTime? NextAttemptAt { get; set; }
         public DateTime? PublishedAt { get; set; }
+        public string? ClaimId { get; set; }
+        public DateTime? LockedUntil { get; set; }
     }
 }
