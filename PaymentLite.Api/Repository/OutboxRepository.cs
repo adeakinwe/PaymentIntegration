@@ -68,14 +68,22 @@ namespace PaymentLite.Api.Repository
                 .FromSqlInterpolated($"""
             SELECT *
             FROM `OutboxMessages`
-            WHERE `Status` = {"Pending"}
-               OR (
-                    `Status` = {"Processing"}
-                    AND (
-                        `LockedUntil` IS NULL
-                        OR `LockedUntil` <= UTC_TIMESTAMP(6)
-                    )
-               )
+            WHERE
+            (
+                `Status` = 'Pending'
+                AND (
+                    `NextAttemptAt` IS NULL
+                    OR `NextAttemptAt` <= UTC_TIMESTAMP(6)
+                )
+            )
+            OR
+            (
+                `Status` = 'Processing'
+                AND (
+                    `LockedUntil` IS NULL
+                    OR `LockedUntil` <= UTC_TIMESTAMP(6)
+                )
+            )            
             ORDER BY `CreatedAt`
             LIMIT {batchSize}
             FOR UPDATE SKIP LOCKED
@@ -103,6 +111,30 @@ namespace PaymentLite.Api.Repository
             await transaction.CommitAsync(cancellationToken);
 
             return messages;
+        }
+
+        public async Task<bool> RecordPublishFailureAsync(long messageId, string claimId, int attemptCount,string error,
+            DateTime? nextAttemptAt, CancellationToken cancellationToken = default)
+        {
+            var status = nextAttemptAt.HasValue
+                ? "Pending"
+                : "Failed";
+
+            var affectedRows = await _context.OutboxMessages
+                .Where(x =>
+                    x.Id == messageId &&
+                    x.Status == "Processing" &&
+                    x.ClaimId == claimId)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.Status, status)
+                    .SetProperty(x => x.AttemptCount, attemptCount)
+                    .SetProperty(x => x.LastError, error)
+                    .SetProperty(x => x.NextAttemptAt, nextAttemptAt)
+                    .SetProperty(x => x.ClaimId, (string?)null)
+                    .SetProperty(x => x.LockedUntil, (DateTime?)null),
+                    cancellationToken);
+
+            return affectedRows == 1;
         }
         public async Task SaveChangesAsync(CancellationToken cancellationToken = default)
         {

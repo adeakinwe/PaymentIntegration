@@ -48,10 +48,6 @@ namespace PaymentLite.Api.Services
             {
                 throw new InvalidOperationException(
                          "Payment record already exist.");
-                // return JsonSerializer.Deserialize<PaymentResponse>(
-                //     existingIdempotencyRecord.Response)
-                //     ?? throw new InvalidOperationException(
-                //         "The stored payment response is invalid.");
             }
 
             if (paymentRequest.amount <= 0)

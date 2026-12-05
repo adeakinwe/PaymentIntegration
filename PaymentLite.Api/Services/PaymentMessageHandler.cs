@@ -30,9 +30,7 @@ namespace PaymentLite.Api.Services
             _logger = logger;
         }
 
-        public async Task HandleAsync(
-            string messageId,
-            CancellationToken cancellationToken = default)
+        public async Task HandleAsync(string messageId, CancellationToken cancellationToken = default)
         {
             // 1. Validate RabbitMQ MessageId.
             if (!long.TryParse(messageId, out var outboxId) ||

@@ -1,4 +1,3 @@
-
 using PaymentLite.Api.Interface;
 
 namespace PaymentLite.Api.Services
@@ -73,7 +72,7 @@ namespace PaymentLite.Api.Services
             var outboxRepo = scope.ServiceProvider
                 .GetRequiredService<IOutboxRepository>();
 
-            var messages = await outboxRepo.GetPendingMessagesAsync(
+            var messages = await outboxRepo.ClaimPendingMessagesAsync(
                 BatchSize,
                 cancellationToken);
 
@@ -81,22 +80,39 @@ namespace PaymentLite.Api.Services
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
+                var claimId = message.ClaimId
+                    ?? throw new InvalidOperationException(
+                        $"Outbox message {message.Id} has no claim ID.");
+
                 try
-                {
+                {   /* Publish to RabbitMQ */
                     await _rabbitMqPublisher.PublishAsync(
                         message.Id,
                         message.Payload,
                         message.Type,
                         cancellationToken);
 
-                    // Only mark as published after broker confirmation.
-                    await outboxRepo.MarkAsPublishedAsync(
-                        message,
-                        cancellationToken);
+                    // Mark as published only if this publisher
+                    // still owns the message claim.
+                    var published =
+                        await outboxRepo.MarkAsPublishedAsync(
+                            message.Id,
+                            claimId,
+                            cancellationToken);
 
-                    _logger.LogInformation(
-                        "Outbox message {MessageId} published to RabbitMQ.",
-                        message.Id);
+                    if (published)
+                    {
+                        _logger.LogInformation(
+                            "Outbox message {MessageId} published to RabbitMQ.",
+                            message.Id);
+                    }
+                    else
+                    {
+                        _logger.LogWarning(
+                            "Outbox message {MessageId} was published, " +
+                            "but its claim is no longer owned by this publisher.",
+                            message.Id);
+                    }
                 }
                 catch (OperationCanceledException)
                     when (cancellationToken.IsCancellationRequested)
@@ -105,45 +121,59 @@ namespace PaymentLite.Api.Services
                 }
                 catch (Exception ex)
                 {
-                    message.AttemptCount++;
+                    var attemptCount = message.AttemptCount + 1;
 
-                    message.LastError = ex.Message.Length > 2000
+                    var error = ex.Message.Length > 2000
                         ? ex.Message[..2000]
                         : ex.Message;
 
-                    if (message.AttemptCount < MaxAttempts)
+                    DateTime? nextAttemptAt = null;
+
+                    if (attemptCount < MaxAttempts)
                     {
-                        var delay = CalculateRetryDelay(
-                            message.AttemptCount);
+                        var delay = CalculateRetryDelay(attemptCount);
+                        nextAttemptAt = DateTime.UtcNow.Add(delay);
+                    }
 
-                        message.Status = "Pending";
-                        message.NextAttemptAt =
-                            DateTime.UtcNow.Add(delay);
+                    var updated =
+                        await outboxRepo.RecordPublishFailureAsync(
+                            message.Id,
+                            claimId,
+                            attemptCount,
+                            error,
+                            nextAttemptAt,
+                            cancellationToken);
 
+                    if (!updated)
+                    {
+                        _logger.LogWarning(
+                            "Could not update failed outbox message {MessageId}. " +
+                            "Its claim may have expired or been replaced.",
+                            message.Id);
+
+                        continue;
+                    }
+
+                    if (nextAttemptAt.HasValue)
+                    {
                         _logger.LogWarning(
                             ex,
                             "Publishing outbox message {MessageId} failed. " +
                             "Retry {AttemptCount}/{MaxAttempts} scheduled for {NextAttemptAt}.",
                             message.Id,
-                            message.AttemptCount,
+                            attemptCount,
                             MaxAttempts,
-                            message.NextAttemptAt);
+                            nextAttemptAt);
                     }
                     else
                     {
-                        message.Status = "Failed";
-                        message.NextAttemptAt = null;
-
                         _logger.LogError(
                             ex,
                             "Outbox message {MessageId} permanently failed " +
                             "after {AttemptCount} publishing attempts.",
                             message.Id,
-                            message.AttemptCount);
+                            attemptCount);
                     }
-
-                    await outboxRepo.SaveChangesAsync(
-                        cancellationToken);
                 }
             }
 
