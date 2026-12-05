@@ -15,9 +15,12 @@ namespace PaymentLite.Api.Interface
             long id,
             CancellationToken cancellationToken = default);
         Task MarkAsPublishedAsync(
-            OutboxMessage outboxMessage, CancellationToken cancellationToken = default);
+            long messageId, string claimId, CancellationToken cancellationToken = default);
 
         Task SaveChangesAsync(
+            CancellationToken cancellationToken = default);
+        Task<List<OutboxMessage>> ClaimPendingMessagesAsync(
+            int batchSize,
             CancellationToken cancellationToken = default);
     }
 }
