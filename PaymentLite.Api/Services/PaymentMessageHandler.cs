@@ -52,7 +52,7 @@ namespace PaymentLite.Api.Services
             }
 
             // 3. Protect against duplicate deliveries.
-            if (outboxMessage.Status is "Processed" or "Failed")
+            if (outboxMessage.Status is "Processed" or "Failed" or "ConsumerFailed")
             {
                 _logger.LogInformation(
                     "Outbox message {MessageId} has already reached " +

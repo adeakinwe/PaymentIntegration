@@ -137,10 +137,19 @@ namespace PaymentLite.Api.Repository
             return affectedRows == 1;
         }
 
-        public async Task<List<OutboxMessage>> GetFailedMessagesAsync(int batchSize,CancellationToken cancellationToken = default)
+        public async Task<List<OutboxMessage>> GetPublishFailedMessagesAsync(int batchSize,CancellationToken cancellationToken = default)
         {
             return await _context.OutboxMessages
                 .Where(x => x.Status == "PublishFailed")
+                .OrderBy(x => x.CreatedAt)
+                .Take(batchSize)
+                .ToListAsync(cancellationToken);
+        }
+
+        public async Task<List<OutboxMessage>> GetConsumerFailedMessagesAsync(int batchSize, CancellationToken cancellationToken = default)
+        {
+            return await _context.OutboxMessages
+                .Where(x => x.Status == "ConsumerFailed")
                 .OrderBy(x => x.CreatedAt)
                 .Take(batchSize)
                 .ToListAsync(cancellationToken);

@@ -3,6 +3,7 @@ using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using System.Collections;
 using System.Text;
+using PaymentLite.Api.Interface;
 
 namespace PaymentLite.Api.Services
 {
@@ -101,24 +102,53 @@ namespace PaymentLite.Api.Services
                         eventArgs.BasicProperties.Headers);
 
                     _logger.LogInformation(
-                    "Processing message {MessageId}. Retry count: {RetryCount}",
-                    messageId,
-                    retryCount);
+                        "Processing message {MessageId}. Retry count: {RetryCount}",
+                        messageId,
+                        retryCount);
 
                     if (retryCount >= 3)
                     {
+                        // First, publish to DLQ and await broker confirmation.
                         await _publisher.PublishToDeadLetterQueueAsync(
                             eventArgs.Body.ToArray(),
                             eventArgs.BasicProperties,
                             stoppingToken);
 
+                        // Update the corresponding database outbox record.
+                        if (long.TryParse(messageId, out var outboxId))
+                        {
+                            using var scope = _scopeFactory.CreateScope();
+
+                            var outboxRepo = scope.ServiceProvider
+                                .GetRequiredService<IOutboxRepository>();
+
+                            var outboxMessage = await outboxRepo.GetByIdAsync(
+                                outboxId,
+                                stoppingToken);
+
+                            if (outboxMessage != null &&
+                                outboxMessage.Status == "Published")
+                            {
+                                outboxMessage.Status = "ConsumerFailed";
+
+                                outboxMessage.LastError = ex.Message.Length > 2000
+                                    ? ex.Message[..2000]
+                                    : ex.Message;
+
+                                outboxMessage.NextAttemptAt = null;
+
+                                await outboxRepo.SaveChangesAsync(stoppingToken);
+                            }
+                        }
+
+                        // Acknowledge only after DLQ publication and DB update.
                         await channel.BasicAckAsync(
                             eventArgs.DeliveryTag,
                             multiple: false,
                             cancellationToken: stoppingToken);
 
                         _logger.LogWarning(
-                            "Message {MessageId} moved to DLQ after {RetryCount} retries",
+                            "Message {MessageId} moved to DLQ after {RetryCount} retries.",
                             messageId,
                             retryCount);
                     }

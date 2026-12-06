@@ -25,6 +25,7 @@ namespace PaymentLite.Api.Interface
 
         Task<bool> RecordPublishFailureAsync(long messageId, string claimId, int attemptCount, string error,
             DateTime? nextAttemptAt, CancellationToken cancellationToken = default);
-        Task<List<OutboxMessage>> GetFailedMessagesAsync(int batchSize,CancellationToken cancellationToken = default);
+        Task<List<OutboxMessage>> GetPublishFailedMessagesAsync(int batchSize,CancellationToken cancellationToken = default);
+        Task<List<OutboxMessage>> GetConsumerFailedMessagesAsync(int batchSize, CancellationToken cancellationToken = default);
     }
 }

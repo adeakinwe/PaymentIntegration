@@ -54,17 +54,26 @@ namespace PaymentLite.Api.Services
                 "Outbox Recovery Worker stopped.");
         }
 
-        private async Task RecoverFailedMessagesAsync(
-            CancellationToken cancellationToken)
+        private async Task RecoverFailedMessagesAsync(CancellationToken cancellationToken)
         {
             using var scope = _scopeFactory.CreateScope();
 
             var outboxRepo = scope.ServiceProvider
                 .GetRequiredService<IOutboxRepository>();
 
-            var messages = await outboxRepo.GetFailedMessagesAsync(
-                BatchSize,
-                cancellationToken);
+            var publishFailedMessages =
+                await outboxRepo.GetPublishFailedMessagesAsync(
+                    BatchSize,
+                    cancellationToken);
+
+            var consumerFailedMessages =
+                await outboxRepo.GetConsumerFailedMessagesAsync(
+                    BatchSize,
+                    cancellationToken);
+
+            var messages = publishFailedMessages
+                .Concat(consumerFailedMessages)
+                .ToList();
 
             foreach (var message in messages)
             {
@@ -91,7 +100,6 @@ namespace PaymentLite.Api.Services
                 }
             }
         }
-
         private async Task RecoverPaymentAsync(
             OutboxMessage message,
             IServiceProvider services,
@@ -210,6 +218,25 @@ namespace PaymentLite.Api.Services
                         payment.Id);
 
                     break;
+
+                    case "Not Found":
+
+                    payment.Status = "InitializationFailed";
+
+                    await paymentService.CompensatePaymentAsync(
+                        payment.Id,
+                        cancellationToken);
+
+                    message.Status = "Failed";
+                    message.LastError = "Gateway transaction not found.";
+                    message.ProcessedAt = DateTime.UtcNow;
+
+                    _logger.LogWarning(
+                        "Payment {PaymentId} not found at the gateway. " +
+                        "Compensation completed.",
+                        payment.Id);
+
+                break;
 
                 default:
 

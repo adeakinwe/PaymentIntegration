@@ -67,7 +67,7 @@ namespace PaymentLite.Api.Services
             }
         }
 
-        // Retain this temporarily if your test controller still uses it.
+        // Test publish
         public Task PublishTestMessageAsync(
             CancellationToken cancellationToken = default)
         {
