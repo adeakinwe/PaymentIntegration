@@ -118,7 +118,7 @@ namespace PaymentLite.Api.Repository
         {
             var status = nextAttemptAt.HasValue
                 ? "Pending"
-                : "Failed";
+                : "PublishFailed";
 
             var affectedRows = await _context.OutboxMessages
                 .Where(x =>
@@ -135,6 +135,15 @@ namespace PaymentLite.Api.Repository
                     cancellationToken);
 
             return affectedRows == 1;
+        }
+
+        public async Task<List<OutboxMessage>> GetFailedMessagesAsync(int batchSize,CancellationToken cancellationToken = default)
+        {
+            return await _context.OutboxMessages
+                .Where(x => x.Status == "PublishFailed")
+                .OrderBy(x => x.CreatedAt)
+                .Take(batchSize)
+                .ToListAsync(cancellationToken);
         }
         public async Task SaveChangesAsync(CancellationToken cancellationToken = default)
         {

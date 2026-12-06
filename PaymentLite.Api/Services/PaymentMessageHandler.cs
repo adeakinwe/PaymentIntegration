@@ -101,11 +101,12 @@ namespace PaymentLite.Api.Services
                     "Payment amount does not match the outbox payload.");
             }
 
-            // A previously initialized payment must not be initialized again.
-            if (payment.Status == "Initialized")
+            // A previously initialized or compensated or failed payment must not be initialized again.
+            if (payment.Status is "Initialized" or "Compensated" or "InitializationFailed")
             {
                 _logger.LogInformation(
-                    "Payment {PaymentId} is already initialized.",
+                    "Payment {PaymentId} is already in terminal state {Status}. " +
+                    "Skipping gateway initialization.",
                     payment.Id);
 
                 CompleteOutboxMessage(outboxMessage);
