@@ -107,7 +107,7 @@ namespace PaymentLite.Api.Services
                 _logger.LogInformation(
                     "Payment {PaymentId} is already in terminal state {Status}. " +
                     "Skipping gateway initialization.",
-                    payment.Id);
+                    payment.Id, payment.Status);
 
                 CompleteOutboxMessage(outboxMessage);
                 await _outboxRepository.SaveChangesAsync(

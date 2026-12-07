@@ -85,6 +85,7 @@ builder.Services.AddSingleton<RabbitMqPublisher>();
 builder.Services.AddHostedService<OutboxPublisher>();
 builder.Services.AddHostedService<PaymentConsumer>();
 builder.Services.AddHostedService<OutboxRecoveryWorker>();
+builder.Services.AddHostedService<DeadLetterCleanupConsumer>();
 
 var app = builder.Build();
 var env = app.Environment;
