@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using PaymentLite.Api.Common;
 using PaymentLite.Api.Data;
 using PaymentLite.Api.DTOs;
 using PaymentLite.Api.Interface;
@@ -148,12 +149,10 @@ namespace PaymentLite.Api.Services
                 if (payment == null)
                     throw new InvalidOperationException("Payment not found.");
 
-                if (payment.Status == "Compensated")
+                if (payment.Status == PaymentStatus.Compensated)
                     return;
 
-                if (payment.Status != "InitializationFailed")
-                    throw new InvalidOperationException(
-                        "Only failed payments can be compensated.");
+                PaymentStatus.EnsureTransition(payment.Status, PaymentStatus.Compensated);
 
                 var sender = await _accountRepo.GetByIdAsync(
                     payment.SenderAccountId);
@@ -168,7 +167,7 @@ namespace PaymentLite.Api.Services
                 sender.Balance += payment.Amount;
                 receiver.Balance -= payment.Amount;
 
-                payment.Status = "Compensated";
+                payment.Status = PaymentStatus.Compensated;
 
                 await _context.SaveChangesAsync(cancellationToken);
 

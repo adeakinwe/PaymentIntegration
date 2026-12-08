@@ -1,5 +1,6 @@
 
 using System.Text.Json;
+using PaymentLite.Api.Common;
 using PaymentLite.Api.DTOs;
 using PaymentLite.Api.Interface;
 using PaymentLite.Api.Models;
@@ -182,7 +183,9 @@ namespace PaymentLite.Api.Services
                             "Gateway reported success without a reference.");
                     }
 
-                    payment.Status = "Initialized";
+                    PaymentStatus.EnsureTransition(payment.Status, PaymentStatus.Initialized);
+                    payment.Status = PaymentStatus.Initialized;
+
                     payment.GatewayReference =
                         gatewayResult.Reference;
 
@@ -216,7 +219,8 @@ namespace PaymentLite.Api.Services
 
                 case "Failed":
 
-                    payment.Status = "InitializationFailed";
+                    PaymentStatus.EnsureTransition(payment.Status, PaymentStatus.InitializationFailed);
+                    payment.Status = PaymentStatus.InitializationFailed;
 
                     // Compensation must complete before we mark
                     // this message as successfully handled.
