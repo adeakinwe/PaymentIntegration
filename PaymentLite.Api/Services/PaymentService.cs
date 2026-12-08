@@ -153,7 +153,32 @@ namespace PaymentLite.Api.Services
                     return;
 
                 PaymentStatus.EnsureTransition(payment.Status, PaymentStatus.Compensated);
+                
+                // Atomically claim the compensation transition.
+                var claimed = await _context.Payments
+                    .Where(p =>
+                        p.Id == paymentId &&
+                        p.Status == PaymentStatus.InitializationFailed)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(
+                            p => p.Status,
+                            PaymentStatus.Compensated),
+                        cancellationToken);
 
+                if (claimed == 0)
+                {
+                    // Another worker may already have compensated it.
+                    var currentStatus = await _context.Payments
+                        .Where(p => p.Id == paymentId)
+                        .Select(p => p.Status)
+                        .SingleOrDefaultAsync(cancellationToken);
+
+                    if (currentStatus == PaymentStatus.Compensated)
+                        return;
+
+                    throw new InvalidOperationException(
+                        $"Payment cannot be compensated. Current status: {currentStatus}");
+                }
                 var sender = await _accountRepo.GetByIdAsync(
                     payment.SenderAccountId);
 
