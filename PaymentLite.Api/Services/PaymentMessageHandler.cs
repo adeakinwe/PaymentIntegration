@@ -1,6 +1,8 @@
 
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using PaymentLite.Api.Common;
+using PaymentLite.Api.Data;
 using PaymentLite.Api.DTOs;
 using PaymentLite.Api.Interface;
 using PaymentLite.Api.Models;
@@ -11,6 +13,7 @@ namespace PaymentLite.Api.Services
 {
     public class PaymentMessageHandler
     {
+        private readonly PaymentLiteDbContext _context;
         private readonly IOutboxRepository _outboxRepository;
         private readonly IPaymentRepository _paymentRepository;
         private readonly IPaymentGateway _paymentGateway;
@@ -18,12 +21,14 @@ namespace PaymentLite.Api.Services
         private readonly ILogger<PaymentMessageHandler> _logger;
 
         public PaymentMessageHandler(
+            PaymentLiteDbContext context,
             IOutboxRepository outboxRepository,
             IPaymentRepository paymentRepository,
             IPaymentGateway paymentGateway,
             IPaymentService paymentService,
             ILogger<PaymentMessageHandler> logger)
         {
+            _context = context;
             _outboxRepository = outboxRepository;
             _paymentRepository = paymentRepository;
             _paymentGateway = paymentGateway;
@@ -166,6 +171,7 @@ namespace PaymentLite.Api.Services
                 cancellationToken);
         }
 
+
         private async Task ProcessGatewayResultAsync(
             PaymentGatewayResponse gatewayResult,
             Payment payment,
@@ -176,40 +182,60 @@ namespace PaymentLite.Api.Services
             {
                 case "Successful":
 
-                    if (string.IsNullOrWhiteSpace(
-                        gatewayResult.Reference))
+                    if (string.IsNullOrWhiteSpace(gatewayResult.Reference))
                     {
                         throw new InvalidOperationException(
                             "Gateway reported success without a reference.");
                     }
 
-                    PaymentStatus.EnsureTransition(payment.Status, PaymentStatus.Initialized);
-                    payment.Status = PaymentStatus.Initialized;
+                    var initialized = await _context.Payments
+                        .Where(p =>
+                            p.Id == payment.Id &&
+                            p.Status == PaymentStatus.Pending)
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(
+                                p => p.Status,
+                                PaymentStatus.Initialized)
+                            .SetProperty(
+                                p => p.GatewayReference,
+                                gatewayResult.Reference),
+                            cancellationToken);
 
-                    payment.GatewayReference =
-                        gatewayResult.Reference;
+                    if (initialized == 0)
+                    {
+                        await _context.Entry(payment)
+                            .ReloadAsync(cancellationToken);
+
+                        if (payment.Status != PaymentStatus.Initialized)
+                        {
+                            throw new InvalidOperationException(
+                                $"Cannot initialize payment {payment.Id}. " +
+                                $"Current status: {payment.Status}.");
+                        }
+
+                        _logger.LogInformation(
+                            "Payment {PaymentId} was already initialized.",
+                            payment.Id);
+                    }
+                    else
+                    {
+                        await _context.Entry(payment)
+                            .ReloadAsync(cancellationToken);
+
+                        _logger.LogInformation(
+                            "Payment {PaymentId} successfully initialized.",
+                            payment.Id);
+                    }
 
                     CompleteOutboxMessage(outboxMessage);
-
-                    await _outboxRepository.SaveChangesAsync(
-                        cancellationToken);
-
-                    _logger.LogInformation(
-                        "Payment {PaymentId} successfully initialized.",
-                        payment.Id);
-
                     break;
 
                 case "Pending":
 
-                    // Do not compensate a payment that is still pending.
-                    // A separate reconciliation worker will check its status.
-                    payment.Status = "Pending";
+                    // Keep the payment Pending.
+                    // The reconciliation worker handles subsequent checks.
 
                     CompleteOutboxMessage(outboxMessage);
-
-                    await _outboxRepository.SaveChangesAsync(
-                        cancellationToken);
 
                     _logger.LogInformation(
                         "Payment {PaymentId} is pending at the gateway.",
@@ -218,26 +244,49 @@ namespace PaymentLite.Api.Services
                     break;
 
                 case "Failed":
+                    var failed = await _context.Payments
+                        .Where(p =>
+                            p.Id == payment.Id &&
+                            p.Status == PaymentStatus.Pending)
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(
+                                p => p.Status,
+                                PaymentStatus.InitializationFailed),
+                            cancellationToken);
 
-                    PaymentStatus.EnsureTransition(payment.Status, PaymentStatus.InitializationFailed);
-                    payment.Status = PaymentStatus.InitializationFailed;
+                    // Refresh the tracked entity because ExecuteUpdate
+                    // bypasses EF Core's change tracker.
+                    await _context.Entry(payment)
+                        .ReloadAsync(cancellationToken);
 
-                    // Compensation must complete before we mark
-                    // this message as successfully handled.
-                    await _paymentService.CompensatePaymentAsync(
-                        payment.Id,
-                        cancellationToken);
+                    if (failed == 1 ||
+                        payment.Status == PaymentStatus.InitializationFailed)
+                    {
+                        // Compensation must complete before this message is marked as successfully handled.
+                        await _paymentService.CompensatePaymentAsync(
+                            payment.Id,
+                            cancellationToken);
 
-                    CompleteOutboxMessage(outboxMessage);
+                        _logger.LogWarning(
+                            "Payment {PaymentId} failed at the gateway. " +
+                            "Compensation completed.",
+                            payment.Id);
+                    }
+                    else if (payment.Status == PaymentStatus.Compensated)
+                    {
+                        _logger.LogInformation(
+                            "Payment {PaymentId} was already compensated.",
+                            payment.Id);
+                    }
+                    else
+                    {
+                        throw new InvalidOperationException(
+                            $"Cannot apply gateway failure to payment " +
+                            $"{payment.Id}. Current status: {payment.Status}.");
+                    }
 
-                    await _outboxRepository.SaveChangesAsync(
-                        cancellationToken);
-
-                    _logger.LogWarning(
-                        "Payment {PaymentId} failed at the gateway. " +
-                        "Compensation completed.",
-                        payment.Id);
-
+                    outboxMessage.Status = "Failed";
+                    outboxMessage.ProcessedAt = DateTime.UtcNow;
                     break;
 
                 default:
@@ -246,6 +295,8 @@ namespace PaymentLite.Api.Services
                         $"Unknown gateway response status: " +
                         $"{gatewayResult.Status ?? "null"}");
             }
+
+            await _outboxRepository.SaveChangesAsync(cancellationToken);
         }
 
         private static void CompleteOutboxMessage(

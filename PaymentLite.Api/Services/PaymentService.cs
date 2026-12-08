@@ -153,7 +153,8 @@ namespace PaymentLite.Api.Services
                     return;
 
                 PaymentStatus.EnsureTransition(payment.Status, PaymentStatus.Compensated);
-                
+
+                // Handle concurrent worker compensation
                 // Atomically claim the compensation transition.
                 var claimed = await _context.Payments
                     .Where(p =>
