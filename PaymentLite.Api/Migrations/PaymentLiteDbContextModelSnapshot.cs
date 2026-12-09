@@ -160,6 +160,12 @@ namespace PaymentLite.Api.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
 
+                    b.Property<string>("ProcessingClaimId")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("ProcessingLockedUntil")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<long>("ReceiverAccountId")
                         .HasColumnType("bigint");
 

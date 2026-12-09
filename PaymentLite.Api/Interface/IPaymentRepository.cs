@@ -7,7 +7,8 @@ namespace PaymentLite.Api.Interface
         Task<Payment?> GetByIdAsync(long id);
 
         Task AddAsync(Payment payment);
-
+        Task<bool> TryClaimPaymentAsync(long paymentId, string claimId,
+         CancellationToken cancellationToken = default);
         Task<bool> SaveChangesAsync(CancellationToken cancellationToken = default);
     }
 }

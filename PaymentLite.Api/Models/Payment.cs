@@ -19,5 +19,7 @@ namespace PaymentLite.Api.Models
 
         public DateTime CreatedAt { get; set; }
         public string? GatewayReference { get; set; }
+        public string? ProcessingClaimId { get; set; }
+        public DateTime? ProcessingLockedUntil { get; set; }
     }
 }

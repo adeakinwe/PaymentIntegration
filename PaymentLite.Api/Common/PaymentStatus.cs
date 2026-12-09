@@ -7,6 +7,7 @@ namespace PaymentLite.Api.Common
         public const string Initialized = "Initialized";
         public const string InitializationFailed = "InitializationFailed";
         public const string Compensated = "Compensated";
+        public const string Processing = "Processing";
 
         public static bool CanTransition(string currentStatus, string newStatus)
         {
