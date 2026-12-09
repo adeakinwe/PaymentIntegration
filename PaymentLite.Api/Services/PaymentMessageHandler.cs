@@ -122,7 +122,24 @@ namespace PaymentLite.Api.Services
                 return;
             }
 
-            // 6. Call the external payment gateway.
+            //6. Attempt to claim the payment for processing.
+            var claimId = Guid.NewGuid().ToString("N");
+
+            var claimed = await _paymentRepository.TryClaimPaymentAsync(
+                payment.Id,
+                claimId,
+                cancellationToken);
+
+            if (!claimed)
+            {
+                _logger.LogInformation(
+                    "Payment {PaymentId} is already being processed " +
+                    "or has reached a terminal state. Skipping this delivery.",
+                    payment.Id);
+
+                return;
+            }
+            // 7. Call the external payment gateway.
             PaymentGatewayResponse gatewayResult;
 
             try
@@ -168,6 +185,7 @@ namespace PaymentLite.Api.Services
                 gatewayResult,
                 payment,
                 outboxMessage,
+                claimId,
                 cancellationToken);
         }
 
@@ -176,6 +194,7 @@ namespace PaymentLite.Api.Services
             PaymentGatewayResponse gatewayResult,
             Payment payment,
             OutboxMessage outboxMessage,
+            string claimId,
             CancellationToken cancellationToken)
         {
             switch (gatewayResult.Status?.Trim())
@@ -183,112 +202,72 @@ namespace PaymentLite.Api.Services
                 case "Successful":
 
                     if (string.IsNullOrWhiteSpace(gatewayResult.Reference))
-                    {
                         throw new InvalidOperationException(
                             "Gateway reported success without a reference.");
-                    }
 
                     var initialized = await _context.Payments
                         .Where(p =>
                             p.Id == payment.Id &&
-                            p.Status == PaymentStatus.Pending)
+                            p.Status == PaymentStatus.Processing &&
+                            p.ProcessingClaimId == claimId)
                         .ExecuteUpdateAsync(setters => setters
-                            .SetProperty(
-                                p => p.Status,
-                                PaymentStatus.Initialized)
-                            .SetProperty(
-                                p => p.GatewayReference,
-                                gatewayResult.Reference),
+                            .SetProperty(p => p.Status, PaymentStatus.Initialized)
+                            .SetProperty(p => p.GatewayReference, gatewayResult.Reference)
+                            .SetProperty(p => p.ProcessingClaimId, (string?)null)
+                            .SetProperty(p => p.ProcessingLockedUntil, (DateTime?)null),
                             cancellationToken);
 
-                    if (initialized == 0)
-                    {
-                        await _context.Entry(payment)
-                            .ReloadAsync(cancellationToken);
-
-                        if (payment.Status != PaymentStatus.Initialized)
-                        {
-                            throw new InvalidOperationException(
-                                $"Cannot initialize payment {payment.Id}. " +
-                                $"Current status: {payment.Status}.");
-                        }
-
-                        _logger.LogInformation(
-                            "Payment {PaymentId} was already initialized.",
-                            payment.Id);
-                    }
-                    else
-                    {
-                        await _context.Entry(payment)
-                            .ReloadAsync(cancellationToken);
-
-                        _logger.LogInformation(
-                            "Payment {PaymentId} successfully initialized.",
-                            payment.Id);
-                    }
+                    if (initialized != 1)
+                        throw new InvalidOperationException(
+                            $"Payment {payment.Id} processing claim was lost.");
 
                     CompleteOutboxMessage(outboxMessage);
                     break;
-
                 case "Pending":
 
-                    // Keep the payment Pending.
-                    // The reconciliation worker handles subsequent checks.
+                    var released = await _context.Payments
+                        .Where(p =>
+                            p.Id == payment.Id &&
+                            p.Status == PaymentStatus.Processing &&
+                            p.ProcessingClaimId == claimId)
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(p => p.Status, PaymentStatus.Pending)
+                            .SetProperty(p => p.ProcessingClaimId, (string?)null)
+                            .SetProperty(p => p.ProcessingLockedUntil, (DateTime?)null),
+                            cancellationToken);
+
+                    if (released != 1)
+                        throw new InvalidOperationException(
+                            $"Payment {payment.Id} processing claim was lost.");
 
                     CompleteOutboxMessage(outboxMessage);
-
-                    _logger.LogInformation(
-                        "Payment {PaymentId} is pending at the gateway.",
-                        payment.Id);
-
                     break;
-
                 case "Failed":
+
                     var failed = await _context.Payments
                         .Where(p =>
                             p.Id == payment.Id &&
-                            p.Status == PaymentStatus.Pending)
+                            p.Status == PaymentStatus.Processing &&
+                            p.ProcessingClaimId == claimId)
                         .ExecuteUpdateAsync(setters => setters
                             .SetProperty(
                                 p => p.Status,
-                                PaymentStatus.InitializationFailed),
+                                PaymentStatus.InitializationFailed)
+                            .SetProperty(p => p.ProcessingClaimId, (string?)null)
+                            .SetProperty(p => p.ProcessingLockedUntil, (DateTime?)null),
                             cancellationToken);
 
-                    // Refresh the tracked entity because ExecuteUpdate
-                    // bypasses EF Core's change tracker.
-                    await _context.Entry(payment)
-                        .ReloadAsync(cancellationToken);
-
-                    if (failed == 1 ||
-                        payment.Status == PaymentStatus.InitializationFailed)
-                    {
-                        // Compensation must complete before this message is marked as successfully handled.
-                        await _paymentService.CompensatePaymentAsync(
-                            payment.Id,
-                            cancellationToken);
-
-                        _logger.LogWarning(
-                            "Payment {PaymentId} failed at the gateway. " +
-                            "Compensation completed.",
-                            payment.Id);
-                    }
-                    else if (payment.Status == PaymentStatus.Compensated)
-                    {
-                        _logger.LogInformation(
-                            "Payment {PaymentId} was already compensated.",
-                            payment.Id);
-                    }
-                    else
-                    {
+                    if (failed != 1)
                         throw new InvalidOperationException(
-                            $"Cannot apply gateway failure to payment " +
-                            $"{payment.Id}. Current status: {payment.Status}.");
-                    }
+                            $"Payment {payment.Id} processing claim was lost.");
+
+                    await _paymentService.CompensatePaymentAsync(
+                        payment.Id,
+                        cancellationToken);
 
                     outboxMessage.Status = "Failed";
                     outboxMessage.ProcessedAt = DateTime.UtcNow;
                     break;
-
                 default:
 
                     throw new InvalidOperationException(

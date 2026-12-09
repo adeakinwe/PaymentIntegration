@@ -13,8 +13,9 @@ namespace PaymentLite.Api.Common
         {
             return (currentStatus, newStatus) switch
             {
-                (Pending, Initialized) => true,
-                (Pending, InitializationFailed) => true,
+                (Pending, Processing) => true,
+                (Processing, Initialized) => true,
+                (Processing, InitializationFailed) => true,
                 (InitializationFailed, Compensated) => true,
 
                 _ => false
