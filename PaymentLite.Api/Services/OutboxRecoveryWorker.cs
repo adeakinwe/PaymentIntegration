@@ -2,11 +2,14 @@ using System.Text.Json;
 using PaymentLite.Api.Interface;
 using PaymentLite.Api.Models;
 using PaymentLite.Api.DTOs;
+using PaymentLite.Api.Common;
+using PaymentLite.Api.Data;
 
 namespace PaymentLite.Api.Services
 {
     public class OutboxRecoveryWorker : BackgroundService
     {
+        private readonly PaymentLiteDbContext _context;
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly ILogger<OutboxRecoveryWorker> _logger;
 
@@ -14,9 +17,11 @@ namespace PaymentLite.Api.Services
         private const int PollingIntervalSeconds = 30;
 
         public OutboxRecoveryWorker(
+            PaymentLiteDbContext context,
             IServiceScopeFactory scopeFactory,
             ILogger<OutboxRecoveryWorker> logger)
         {
+            _context = context;
             _scopeFactory = scopeFactory;
             _logger = logger;
         }
@@ -133,13 +138,19 @@ namespace PaymentLite.Api.Services
             }
 
             // Do not recover a payment that has already progressed.
-            if (payment.Status != "Pending")
+            var claimId = Guid.NewGuid().ToString("N");
+
+            var claimed = await paymentRepo.TryClaimPaymentAsync(
+                payment.Id,
+                claimId,
+                cancellationToken);
+
+            if (!claimed)
             {
                 _logger.LogInformation(
                     "Skipping recovery for payment {PaymentId}. " +
-                    "Current status: {Status}.",
-                    payment.Id,
-                    payment.Status);
+                    "It is already being processed or has reached a terminal state.",
+                    payment.Id);
 
                 return;
             }
@@ -176,35 +187,52 @@ namespace PaymentLite.Api.Services
             {
                 case "Successful":
 
-                    if (string.IsNullOrWhiteSpace(
-                        gatewayResult.Reference))
-                    {
-                        throw new InvalidOperationException(
-                            "Gateway reported success without a reference.");
-                    }
+                    var updated = await paymentRepo.UpdateClaimedPaymentAsync(
+                        payment.Id,
+                        claimId,
+                        PaymentStatus.Initialized,
+                        gatewayResult.Reference,
+                        cancellationToken);
 
-                    payment.Status = "Initialized";
-                    payment.GatewayReference =
-                        gatewayResult.Reference;
+                    if (!updated)
+                        throw new InvalidOperationException(
+                            $"Processing claim lost for payment {payment.Id}.");
 
                     message.Status = "Processed";
                     message.ProcessedAt = DateTime.UtcNow;
-
                     break;
 
                 case "Pending":
 
-                    payment.Status = "Pending";
+                    var updated_ = await paymentRepo.UpdateClaimedPaymentAsync(
+                        payment.Id,
+                        claimId,
+                        PaymentStatus.Pending,
+                        null,
+                        cancellationToken);
+
+                    if (!updated_)
+                        throw new InvalidOperationException(
+                            $"Processing claim lost for payment {payment.Id}.");
 
                     message.Status = "Processed";
                     message.ProcessedAt = DateTime.UtcNow;
-
                     break;
 
                 case "Failed":
 
-                    payment.Status = "InitializationFailed";
+                    var updated__ = await paymentRepo.UpdateClaimedPaymentAsync(
+                        payment.Id,
+                        claimId,
+                        PaymentStatus.InitializationFailed,
+                        null,
+                        cancellationToken);
 
+                    if (!updated__)
+                        throw new InvalidOperationException(
+                            $"Processing claim lost for payment {payment.Id}.");
+
+                    await _context.Entry(payment).ReloadAsync(cancellationToken);
                     await paymentService.CompensatePaymentAsync(
                         payment.Id,
                         cancellationToken);
@@ -212,17 +240,22 @@ namespace PaymentLite.Api.Services
                     message.Status = "Failed";
                     message.ProcessedAt = DateTime.UtcNow;
 
-                    _logger.LogWarning(
-                        "Payment {PaymentId} failed at the gateway. " +
-                        "Compensation completed.",
-                        payment.Id);
-
                     break;
 
-                    case "Not Found":
+                case "Not Found":
 
-                    payment.Status = "InitializationFailed";
+                    var updated___ = await paymentRepo.UpdateClaimedPaymentAsync(
+                        payment.Id,
+                        claimId,
+                        PaymentStatus.InitializationFailed,
+                        null,
+                        cancellationToken);
 
+                    if (!updated___)
+                        throw new InvalidOperationException(
+                            $"Processing claim lost for payment {payment.Id}.");
+
+                    await _context.Entry(payment).ReloadAsync(cancellationToken);
                     await paymentService.CompensatePaymentAsync(
                         payment.Id,
                         cancellationToken);
@@ -230,11 +263,6 @@ namespace PaymentLite.Api.Services
                     message.Status = "Failed";
                     message.LastError = "Gateway transaction not found.";
                     message.ProcessedAt = DateTime.UtcNow;
-
-                    _logger.LogWarning(
-                        "Payment {PaymentId} not found at the gateway. " +
-                        "Compensation completed.",
-                        payment.Id);
 
                 break;
 

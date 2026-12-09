@@ -58,6 +58,24 @@ namespace PaymentLite.Api.Repository
 
             return affectedRows == 1;
         }
+
+        public async Task<bool> UpdateClaimedPaymentAsync(long paymentId, string claimId, string newStatus, 
+        string? gatewayReference, CancellationToken cancellationToken = default)
+        {
+            var affectedRows = await _context.Payments
+                .Where(p =>
+                    p.Id == paymentId &&
+                    p.Status == PaymentStatus.Processing &&
+                    p.ProcessingClaimId == claimId)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(p => p.Status, newStatus)
+                    .SetProperty(p => p.GatewayReference, gatewayReference)
+                    .SetProperty(p => p.ProcessingClaimId, (string?)null)
+                    .SetProperty(p => p.ProcessingLockedUntil, (DateTime?)null),
+                    cancellationToken);
+
+            return affectedRows == 1;
+        }
         public async Task<bool> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
             return await _context.SaveChangesAsync(cancellationToken) >= 0;
