@@ -206,5 +206,38 @@ namespace PaymentLite.Api.Data
                 entity.HasIndex(x => x.AccountId);
             });
         }
+
+        private void EnforceLedgerImmutability()
+        {
+            var modifiedEntries = ChangeTracker.Entries()
+                .Where(entry =>
+                    (entry.Entity is LedgerTransaction ||
+                     entry.Entity is LedgerEntry) &&
+                    (entry.State == EntityState.Modified ||
+                     entry.State == EntityState.Deleted));
+
+            if (modifiedEntries.Any())
+            {
+                throw new InvalidOperationException(
+                    "Posted ledger transactions and entries cannot be modified or deleted. Use a reversal transaction instead.");
+            }
+        }
+
+        public override int SaveChanges(bool acceptAllChangesOnSuccess)
+        {
+            EnforceLedgerImmutability();
+
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+
+        public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+        {
+            EnforceLedgerImmutability();
+
+            return base.SaveChangesAsync(
+                acceptAllChangesOnSuccess,
+                cancellationToken);
+        }
     }
 }

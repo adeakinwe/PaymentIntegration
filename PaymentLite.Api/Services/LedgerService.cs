@@ -8,10 +8,12 @@ namespace PaymentLite.Api.Services
     public class LedgerService : ILedgerService
     {
         private readonly PaymentLiteDbContext _context;
+        private readonly ILogger<LedgerService> _logger;
 
-        public LedgerService(PaymentLiteDbContext context)
+        public LedgerService(PaymentLiteDbContext context, ILogger<LedgerService> logger)
         {
             _context = context;
+            _logger = logger;
         }
         public async Task PostPaymentEntriesToLedgerAsync(long paymentId, long senderAccountId,
          long receiverAccountId, decimal amount, CancellationToken cancellationToken = default)
@@ -150,6 +152,5 @@ namespace PaymentLite.Api.Services
 
             _context.LedgerTransactions.Add(reversalTransaction);
         }
-
     }
 }
