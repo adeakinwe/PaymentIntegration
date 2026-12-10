@@ -154,6 +154,7 @@ namespace PaymentLite.Api.Services
                 if (payment.Status == PaymentStatus.Compensated)
                     return;
 
+                await _context.Entry(payment).ReloadAsync(cancellationToken);
                 PaymentStatus.EnsureTransition(payment.Status, PaymentStatus.Compensated);
 
                 // Handle concurrent worker compensation
@@ -195,6 +196,7 @@ namespace PaymentLite.Api.Services
                 sender.Balance += payment.Amount;
                 receiver.Balance -= payment.Amount;
 
+                await _ledgerRepo.ReversePaymentLedgerEntriesAsync(paymentId, cancellationToken);
                 payment.Status = PaymentStatus.Compensated;
 
                 await _context.SaveChangesAsync(cancellationToken);

@@ -87,5 +87,69 @@ namespace PaymentLite.Api.Services
 
             // Persistence and commitment are handled by the caller.
         }
+        public async Task ReversePaymentLedgerEntriesAsync(
+            long paymentId,
+            CancellationToken cancellationToken = default)
+        {
+            if (paymentId <= 0)
+                throw new ArgumentException("Invalid payment ID.");
+
+            var originalTransaction = await _context.LedgerTransactions
+                .Include(x => x.Entries)
+                .SingleOrDefaultAsync(
+                    x => x.Reference == $"PAYMENT-{paymentId}",
+                    cancellationToken);
+
+            if (originalTransaction == null)
+                throw new InvalidOperationException(
+                    "Original ledger transaction not found.");
+
+            // Prevent duplicate reversals.
+            var alreadyReversed = await _context.LedgerTransactions
+                .AnyAsync(
+                    x => x.ParentTransactionId == originalTransaction.Id,
+                    cancellationToken);
+
+            if (alreadyReversed)
+                return;
+
+            var reversalEntries = originalTransaction.Entries
+                .Select(entry => new LedgerEntry
+                {
+                    AccountId = entry.AccountId,
+                    EntryType = entry.EntryType == "Debit"
+                        ? "Credit"
+                        : "Debit",
+                    Amount = entry.Amount,
+                    CreatedAt = DateTime.UtcNow
+                })
+                .ToList();
+
+            var totalDebits = reversalEntries
+                .Where(x => x.EntryType == "Debit")
+                .Sum(x => x.Amount);
+
+            var totalCredits = reversalEntries
+                .Where(x => x.EntryType == "Credit")
+                .Sum(x => x.Amount);
+
+            if (totalDebits != totalCredits)
+                throw new InvalidOperationException(
+                    "Reversal transaction is not balanced.");
+
+            var reversalTransaction = new LedgerTransaction
+            {
+                Reference = $"REVERSAL-{paymentId}",
+                PaymentId = paymentId,
+                ParentTransactionId = originalTransaction.Id,
+                Type = "Reversal",
+                Description = $"Reversal of payment {paymentId}",
+                CreatedAt = DateTime.UtcNow,
+                Entries = reversalEntries
+            };
+
+            _context.LedgerTransactions.Add(reversalTransaction);
+        }
+
     }
 }

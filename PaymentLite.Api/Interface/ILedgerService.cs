@@ -8,5 +8,9 @@ namespace PaymentLite.Api.Interface
             long receiverAccountId,
             decimal amount,
             CancellationToken cancellationToken = default);
+
+        Task ReversePaymentLedgerEntriesAsync(
+            long paymentId,
+            CancellationToken cancellationToken = default);
     }
 }
