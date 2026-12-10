@@ -13,6 +13,9 @@ namespace PaymentLite.Api.Data
         public DbSet<Payment> Payments { get; set; }
         public DbSet<IdempotencyRecord> IdempotencyRecords { get; set; }
         public DbSet<OutboxMessage> OutboxMessages { get; set; }
+        public DbSet<LedgerTransaction> LedgerTransactions { get; set; }
+        public DbSet<LedgerEntry> LedgerEntries { get; set; }
+
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -142,6 +145,65 @@ namespace PaymentLite.Api.Data
                     .HasMaxLength(2000);
 
                 entity.HasIndex(x => new { x.Status, x.CreatedAt });
+            });
+
+            modelBuilder.Entity<LedgerTransaction>(entity =>
+            {
+                entity.HasKey(x => x.Id);
+
+                entity.HasIndex(x => x.Reference)
+                    .IsUnique();
+
+                entity.Property(x => x.Reference)
+                    .IsRequired()
+                    .HasMaxLength(100);
+
+                entity.Property(x => x.Type)
+                    .IsRequired()
+                    .HasMaxLength(30);
+
+                entity.Property(x => x.Description)
+                    .HasMaxLength(250);
+
+                entity.Property(x => x.CreatedAt)
+                    .IsRequired();
+
+                // One transaction can have multiple entries.
+                entity.HasMany(x => x.Entries)
+                    .WithOne(x => x.LedgerTransaction)
+                    .HasForeignKey(x => x.LedgerTransactionId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                // A reversal references its original transaction.
+                entity.HasOne<LedgerTransaction>()
+                    .WithMany()
+                    .HasForeignKey(x => x.ParentTransactionId)
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<LedgerEntry>(entity =>
+            {
+                entity.HasKey(x => x.Id);
+
+                entity.Property(x => x.EntryType)
+                    .IsRequired()
+                    .HasMaxLength(10);
+
+                entity.Property(x => x.Amount)
+                    .HasPrecision(18, 2);
+
+                entity.Property(x => x.CreatedAt)
+                    .IsRequired();
+
+                // Account relationship.
+                entity.HasOne(x => x.Account)
+                    .WithMany()
+                    .HasForeignKey(x => x.AccountId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasIndex(x => x.LedgerTransactionId);
+
+                entity.HasIndex(x => x.AccountId);
             });
         }
     }

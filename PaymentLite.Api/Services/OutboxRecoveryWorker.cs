@@ -9,7 +9,6 @@ namespace PaymentLite.Api.Services
 {
     public class OutboxRecoveryWorker : BackgroundService
     {
-        private readonly PaymentLiteDbContext _context;
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly ILogger<OutboxRecoveryWorker> _logger;
 
@@ -17,11 +16,9 @@ namespace PaymentLite.Api.Services
         private const int PollingIntervalSeconds = 30;
 
         public OutboxRecoveryWorker(
-            PaymentLiteDbContext context,
             IServiceScopeFactory scopeFactory,
             ILogger<OutboxRecoveryWorker> logger)
         {
-            _context = context;
             _scopeFactory = scopeFactory;
             _logger = logger;
         }
@@ -121,6 +118,8 @@ namespace PaymentLite.Api.Services
 
             var paymentService =
                 services.GetRequiredService<IPaymentService>();
+            
+            var _context = services.GetRequiredService<PaymentLiteDbContext>();
 
             var paymentEvent =
                 JsonSerializer.Deserialize<PaymentInitRequestDTO>(
