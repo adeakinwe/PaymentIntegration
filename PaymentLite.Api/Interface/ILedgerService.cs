@@ -1,0 +1,12 @@
+namespace PaymentLite.Api.Interface
+{
+    public interface ILedgerService
+    {
+        Task PostPaymentEntriesToLedgerAsync(
+            long paymentId,
+            long senderAccountId,
+            long receiverAccountId,
+            decimal amount,
+            CancellationToken cancellationToken = default);
+    }
+}

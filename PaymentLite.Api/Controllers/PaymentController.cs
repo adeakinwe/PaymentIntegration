@@ -43,6 +43,10 @@ namespace PaymentLite.Api.Controllers
                     message = "The account was modified by another transaction. Please retry."
                 });
             }
+            catch (InvalidOperationException ex)
+            {
+                return Ok(new {success = false, message = ex.Message});
+            }
             catch (Exception ex)
             {
                 throw new Exception(ex.Message);

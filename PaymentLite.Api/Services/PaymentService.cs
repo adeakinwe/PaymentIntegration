@@ -13,16 +13,18 @@ namespace PaymentLite.Api.Services
         private readonly PaymentLiteDbContext _context;
         private readonly IAccountRepository _accountRepo;
         private readonly IPaymentRepository _paymentRepo;
+        private readonly ILedgerService _ledgerRepo;
         private readonly IIdempotencyRepository _idempotencyRepo;
         private readonly IOutboxRepository _outboxRepo;
 
         public PaymentService(PaymentLiteDbContext context, IAccountRepository accountRepo,
-        IPaymentRepository paymentRepo,
+        IPaymentRepository paymentRepo, ILedgerService ledgerRepo,
         IIdempotencyRepository idempotencyRepo, IOutboxRepository outboxRepo)
         {
             _context = context;
             _accountRepo = accountRepo;
             _paymentRepo = paymentRepo;
+            _ledgerRepo = ledgerRepo;
             _idempotencyRepo = idempotencyRepo;
             _outboxRepo = outboxRepo;
         }
@@ -113,13 +115,14 @@ namespace PaymentLite.Api.Services
 
                 try
                 {
+                    await _ledgerRepo.PostPaymentEntriesToLedgerAsync(payment.Id, paymentRequest.senderId, 
+                    paymentRequest.receiverId, paymentRequest.amount, cancellationToken);
                     await _idempotencyRepo.AddAsync(idempotencyRecord, cancellationToken);
                     await _outboxRepo.AddAsync(outboxMessage);
 
                     await _context.SaveChangesAsync(cancellationToken);
 
                     await tran.CommitAsync(cancellationToken);
-                    await tran.DisposeAsync();
                     return payment;
                 }
                 catch (DbUpdateConcurrencyException)
@@ -129,7 +132,6 @@ namespace PaymentLite.Api.Services
                 catch (DbUpdateException ex)
                 {
                     await tran.RollbackAsync(cancellationToken);
-                    await tran.DisposeAsync();
 
                     throw new DbUpdateException(ex.Message);
                 }
