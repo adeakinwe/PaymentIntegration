@@ -1,6 +1,6 @@
 # PaymentIntegration – Setup Guide
 
-This guide explains how to set up, configure, build, and run the PaymentIntegration API locally.
+This guide explains how to set up, configure, build, and run the PaymentIntegration API locally, including its MySQL database, RabbitMQ integration, immutable double-entry ledger, and administrative ledger operations.
 
 ## 1. Prerequisites
 
@@ -72,6 +72,8 @@ Restore all dependencies:
 dotnet restore
 ```
 
+Use package versions compatible with the versions already defined in the project file.
+
 ## 5. Configure Environment Variables
 
 The application requires database credentials and external payment gateway configuration.
@@ -115,6 +117,15 @@ Configure the connection string in `appsettings.Development.json`:
 ```
 
 Replace the example credentials with your actual local MySQL configuration.
+
+The database contains the principal payment and accounting entities:
+
+- `Account`
+- `Payment`
+- `IdempotencyRecord`
+- `OutboxMessage`
+- `LedgerTransaction`
+- `LedgerEntry`
 
 ## 7. Configure and Start RabbitMQ
 
@@ -207,6 +218,20 @@ Apply the new migration:
 dotnet ef database update --project PaymentLite.Api
 ```
 
+### Ledger Database Configuration
+
+The ledger implementation relies on database migrations to create:
+
+- `LedgerTransactions`
+- `LedgerEntries`
+- Required foreign keys and indexes.
+- A unique index on ledger transaction references.
+- MySQL triggers enforcing ledger immutability.
+
+The triggers prevent updates and deletions of existing ledger transactions and entries. They allow new ledger records to be inserted.
+
+**Important:** Ensure all migrations have been applied before using the ledger functionality. A newly created database must receive the complete migration history, including the migrations that create the immutability triggers.
+
 ## 10. Build and Run the Application
 
 Build the solution:
@@ -246,15 +271,167 @@ http://localhost:15672
 
 When a payment request is submitted:
 
-1. The payment, idempotency record, and outbox message are saved in MySQL.
+1. The payment, idempotency record, account balance updates, ledger transaction, ledger entries, and outbox message are saved within the database transaction.
 2. The outbox publisher publishes the message to RabbitMQ.
 3. RabbitMQ confirms message receipt.
 4. The outbox record transitions to `Published`.
 5. The payment consumer receives and processes the message.
 6. The payment and outbox records are updated according to the gateway response.
 7. Successfully handled messages are acknowledged.
+8. Failed messages follow the configured retry and dead-letter handling process.
 
-## 12. Build and Publish
+## 12. Initialise Existing Account Opening Balances
+
+This step is required when introducing the ledger into a database that already contains funded accounts.
+
+The ledger must account for existing customer balances before reconciliation can accurately compare account balances against ledger balances.
+
+### 12.1 Create the System Opening Balance Account
+
+Create a dedicated system account with the following details:
+
+| Field | Value |
+|---|---|
+| Account Number | `SYSTEM-OPENING-BALANCE` |
+| Balance | `0.00` |
+
+This account acts as the balancing account for opening-balance transactions.
+
+Create it through your existing account creation mechanism or directly in the development database.
+
+Ensure it is excluded from ordinary customer payment and reconciliation operations.
+
+### 12.2 Pause Payment Processing
+
+Temporarily pause payment processing while opening balances are being captured.
+
+This prevents concurrent payment activity from changing account balances during initialisation.
+
+### 12.3 Execute Opening Balance Initialisation
+
+The application exposes an administrative endpoint:
+
+```http
+POST /api/admin/ledger/initialize-opening-balances
+```
+
+Call this endpoint through Swagger or Postman.
+
+`OpeningBalanceService`:
+
+1. Retrieves existing customer accounts.
+2. Calculates each account's existing ledger balance.
+3. Determines the balance not yet represented in the ledger.
+4. Creates an opening-balance transaction with corresponding debit and credit entries.
+5. Skips accounts that have already been initialised.
+6. Does not modify existing account balances.
+
+The calculation is:
+
+```text
+Opening Amount = Current Account Balance - Existing Ledger Balance
+```
+
+The ledger balance is calculated as:
+
+```text
+Ledger Balance = Total Credits - Total Debits
+```
+
+Each opening-balance transaction uses a unique reference:
+
+```text
+OPENING-{AccountId}
+```
+
+This prevents duplicate initialisation when the operation is executed again.
+
+### 12.4 Verify Opening Balance Entries
+
+Run the following SQL query in MySQL Workbench:
+
+```sql
+SELECT
+    lt.Reference,
+    lt.Type,
+    le.AccountId,
+    a.AccountNumber,
+    le.EntryType,
+    le.Amount
+FROM LedgerTransactions lt
+INNER JOIN LedgerEntries le
+    ON le.LedgerTransactionId = lt.Id
+INNER JOIN Accounts a
+    ON a.Id = le.AccountId
+WHERE lt.Type = 'OpeningBalance'
+ORDER BY lt.Id, le.Id;
+```
+
+For each account with a positive opening amount, expect:
+
+- One customer Credit entry.
+- One system account Debit entry.
+- Equal amounts for both entries.
+
+For a negative opening amount, the debit and credit directions are reversed.
+
+**Note:** Opening-balance initialisation is a one-time administrative operation. Do not run it automatically during application startup.
+
+## 13. Verify Ledger Reconciliation
+
+After opening-balance initialisation, verify that customer account balances agree with their ledger balances.
+
+The application exposes:
+
+```http
+GET /api/admin/ledger/reconcile
+```
+
+The endpoint returns:
+
+- Total customer accounts.
+- Number of reconciled accounts.
+- Number of accounts with discrepancies.
+- Individual account reconciliation results.
+
+The reconciliation calculation is:
+
+```text
+Difference = Account Balance - Ledger Balance
+```
+
+An account is reconciled when the difference is zero.
+
+The system opening-balance account is excluded from ordinary customer reconciliation.
+
+Reconciliation is read-only. It does not automatically modify account balances or ledger entries.
+
+## 14. Ledger Immutability Verification
+
+The database uses MySQL triggers to prevent updates and deletions of posted ledger transactions and entries.
+
+You can verify this using SQL in your development environment.
+
+For example, attempting to update a ledger entry:
+
+```sql
+UPDATE LedgerEntries
+SET Amount = 100.00
+WHERE Id = 1;
+```
+
+Or delete a ledger transaction:
+
+```sql
+DELETE FROM LedgerTransactions
+WHERE Id = 1;
+```
+
+Both operations should fail with the corresponding trigger error.
+
+Do not perform these tests against production data.
+
+## 15. Build and Publish
 
 Build the project:
 
@@ -274,7 +451,7 @@ The published output is generated under:
 PaymentLite.Api/bin/Release/net8.0/publish/
 ```
 
-## 13. Running the Application – Quick Reference
+## 16. Running the Application – Quick Reference
 
 For subsequent development sessions, the following commands are generally sufficient.
 
@@ -318,14 +495,24 @@ dotnet run --project PaymentLite.Api
 | RabbitMQ connection failure | Check Docker status, port `5672`, and RabbitMQ credentials |
 | RabbitMQ dashboard unavailable | Verify the container is running and port `15672` is accessible |
 | EF Core migration failure | Check the connection string and installed EF Core tools |
+| Ledger tables missing | Confirm that all database migrations have been applied |
+| Ledger trigger creation failure | Check MySQL permissions and inspect the migration error |
+| Opening balance initialisation fails | Confirm that `SYSTEM-OPENING-BALANCE` exists and payment processing is paused |
+| Duplicate opening balance reference | Check whether the account has already been initialised |
+| Account reconciliation discrepancy | Inspect the account's ledger entries and account balance; do not adjust automatically |
+| Ledger update or deletion fails | This is expected when immutability triggers are active |
 | Messages remain in the queue | Inspect consumer logs, message status, and unacknowledged messages |
 | Gateway initialization failure | Verify gateway credentials, endpoint configuration, and network connectivity |
 
 ## Important Notes
 
-- MySQL is the source of truth for payment and outbox records.
+- MySQL is the source of truth for payment, outbox, and ledger records.
 - RabbitMQ is used for asynchronous message delivery.
 - The transactional outbox ensures payment persistence and event creation occur within the same database transaction.
 - RabbitMQ message delivery is at-least-once; consumers must account for duplicate delivery.
 - The same idempotency key is reused when communicating with the external payment gateway.
-- The current consumer uses delayed requeueing for processing failures. Dedicated retry queues and dead-letter handling are future improvements.
+- Ledger transactions and entries are immutable after insertion.
+- Corrections to posted financial movements are recorded through reversal transactions rather than modifying original entries.
+- Opening-balance initialisation should be performed once for existing accounts, with payment processing paused.
+- Reconciliation identifies differences between account balances and ledger balances; it does not automatically correct them.
+- Administrative ledger endpoints must be protected with appropriate authentication and authorization before production deployment.
