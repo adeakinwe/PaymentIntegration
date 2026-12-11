@@ -1,3 +1,5 @@
+using PaymentLite.Api.Models;
+
 namespace PaymentLite.Api.Interface
 {
     public interface ILedgerService
@@ -12,5 +14,8 @@ namespace PaymentLite.Api.Interface
         Task ReversePaymentLedgerEntriesAsync(
             long paymentId,
             CancellationToken cancellationToken = default);
+
+        Task<List<AccountReconciliation>>ReconcileAccountBalancesAsync(
+        CancellationToken cancellationToken = default);
     }
 }

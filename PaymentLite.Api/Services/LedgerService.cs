@@ -152,5 +152,44 @@ namespace PaymentLite.Api.Services
 
             _context.LedgerTransactions.Add(reversalTransaction);
         }
+
+        public async Task<List<AccountReconciliation>>ReconcileAccountBalancesAsync(
+        CancellationToken cancellationToken = default)
+        {
+            var systemAccountNumber = "SYSTEM-OPENING-BALANCE";
+
+            var accounts = await _context.Accounts
+                .Where(a => a.AccountNumber != systemAccountNumber)
+                .ToListAsync(cancellationToken);
+
+            var ledgerBalances = await _context.LedgerEntries
+                .GroupBy(e => e.AccountId)
+                .Select(g => new
+                {
+                    AccountId = g.Key,
+                    Balance = g.Sum(e =>
+                        e.EntryType == "Credit"
+                            ? e.Amount
+                            : -e.Amount)
+                })
+                .ToDictionaryAsync(
+                    x => x.AccountId,
+                    x => x.Balance,
+                    cancellationToken);
+
+            return accounts.Select(account =>
+            {
+                var ledgerBalance =
+                    ledgerBalances.GetValueOrDefault(account.Id, 0m);
+
+                return new AccountReconciliation
+                {
+                    AccountId = account.Id,
+                    AccountNumber = account.AccountNumber,
+                    AccountBalance = account.Balance,
+                    LedgerBalance = ledgerBalance
+                };
+            }).ToList();
+        }
     }
 }

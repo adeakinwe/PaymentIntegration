@@ -8,11 +8,13 @@ namespace PaymentLite.Api.Controllers
     public class LedgerAdminController : ControllerBase
     {
         private readonly IOpeningBalanceService _openingBalanceService;
+        private readonly ILedgerService _ledgerService;
 
         public LedgerAdminController(
-            IOpeningBalanceService openingBalanceService)
+            IOpeningBalanceService openingBalanceService, ILedgerService ledgerService)
         {
             _openingBalanceService = openingBalanceService;
+            _ledgerService = ledgerService;
         }
 
         [HttpPost("initialize-opening-balances")]
@@ -24,6 +26,24 @@ namespace PaymentLite.Api.Controllers
             return Ok(new
             {
                 Message = "Opening balances initialized successfully."
+            });
+        }
+
+        [HttpGet("reconcile")]
+        public async Task<IActionResult> Reconcile(CancellationToken cancellationToken)
+        {
+            var results = await _ledgerService
+                .ReconcileAccountBalancesAsync(cancellationToken);
+
+            var reconciledCount = results.Count(r => r.IsReconciled);
+            var discrepancyCount = results.Count(r => !r.IsReconciled);
+
+            return Ok(new
+            {
+                TotalAccounts = results.Count,
+                ReconciledAccounts = reconciledCount,
+                AccountsWithDiscrepancies = discrepancyCount,
+                Results = results
             });
         }
     }
