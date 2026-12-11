@@ -13,18 +13,18 @@ namespace PaymentLite.Api.Services
         private readonly PaymentLiteDbContext _context;
         private readonly IAccountRepository _accountRepo;
         private readonly IPaymentRepository _paymentRepo;
-        private readonly ILedgerService _ledgerRepo;
+        private readonly ILedgerService _ledgerService;
         private readonly IIdempotencyRepository _idempotencyRepo;
         private readonly IOutboxRepository _outboxRepo;
 
         public PaymentService(PaymentLiteDbContext context, IAccountRepository accountRepo,
-        IPaymentRepository paymentRepo, ILedgerService ledgerRepo,
+        IPaymentRepository paymentRepo, ILedgerService ledgerService,
         IIdempotencyRepository idempotencyRepo, IOutboxRepository outboxRepo)
         {
             _context = context;
             _accountRepo = accountRepo;
             _paymentRepo = paymentRepo;
-            _ledgerRepo = ledgerRepo;
+            _ledgerService = ledgerService;
             _idempotencyRepo = idempotencyRepo;
             _outboxRepo = outboxRepo;
         }
@@ -115,7 +115,7 @@ namespace PaymentLite.Api.Services
 
                 try
                 {
-                    await _ledgerRepo.PostPaymentEntriesToLedgerAsync(payment.Id, paymentRequest.senderId, 
+                    await _ledgerService.PostPaymentEntriesToLedgerAsync(payment.Id, paymentRequest.senderId, 
                     paymentRequest.receiverId, paymentRequest.amount, cancellationToken);
                     await _idempotencyRepo.AddAsync(idempotencyRecord, cancellationToken);
                     await _outboxRepo.AddAsync(outboxMessage);
@@ -196,7 +196,7 @@ namespace PaymentLite.Api.Services
                 sender.Balance += payment.Amount;
                 receiver.Balance -= payment.Amount;
 
-                await _ledgerRepo.ReversePaymentLedgerEntriesAsync(paymentId, cancellationToken);
+                await _ledgerService.ReversePaymentLedgerEntriesAsync(paymentId, cancellationToken);
                 payment.Status = PaymentStatus.Compensated;
 
                 await _context.SaveChangesAsync(cancellationToken);
