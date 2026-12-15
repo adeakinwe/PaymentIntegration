@@ -5,6 +5,8 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PaymentLite.Api", "PaymentLite.Api\PaymentLite.Api.csproj", "{108BB9C7-C982-45D7-8B46-566F5AF4D5A7}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PaymentLite.Api.Tests", "PaymentLite.Api.Tests\PaymentLite.Api.Tests.csproj", "{C145D9BB-0232-45F8-8672-2F7AD36844AB}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -18,5 +20,9 @@ Global
 		{108BB9C7-C982-45D7-8B46-566F5AF4D5A7}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{108BB9C7-C982-45D7-8B46-566F5AF4D5A7}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{108BB9C7-C982-45D7-8B46-566F5AF4D5A7}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C145D9BB-0232-45F8-8672-2F7AD36844AB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C145D9BB-0232-45F8-8672-2F7AD36844AB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C145D9BB-0232-45F8-8672-2F7AD36844AB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C145D9BB-0232-45F8-8672-2F7AD36844AB}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal
