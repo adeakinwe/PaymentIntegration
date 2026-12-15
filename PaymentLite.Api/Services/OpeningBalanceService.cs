@@ -36,20 +36,39 @@ namespace PaymentLite.Api.Services
                 }
 
                 // Get existing ledger balances: Credits - Debits.
-                var ledgerBalances = await _context.LedgerEntries
-                    .GroupBy(e => e.AccountId)
-                    .Select(g => new
-                    {
-                        AccountId = g.Key,
-                        Balance = g.Sum(e =>
-                            e.EntryType == "Credit"
-                                ? e.Amount
-                                : -e.Amount)
-                    })
-                    .ToDictionaryAsync(
-                        x => x.AccountId,
-                        x => x.Balance,
-                        cancellationToken);
+                // var ledgerBalances = await _context.LedgerEntries
+                //     .GroupBy(e => e.AccountId)
+                //     .Select(g => new
+                //     {
+                //         AccountId = g.Key,
+                //         Balance = g.Sum(e =>
+                //             e.EntryType == "Credit"
+                //                 ? e.Amount
+                //                 : -e.Amount)
+                //     })
+                //     .ToDictionaryAsync(
+                //         x => x.AccountId,
+                //         x => x.Balance,
+                //         cancellationToken);
+                    
+                    /* XUNIT TEST */
+                    var ledgerEntries = await _context.LedgerEntries
+                        .Select(e => new
+                        {
+                            e.AccountId,
+                            e.EntryType,
+                            e.Amount
+                        })
+                        .ToListAsync(cancellationToken);
+
+                    var ledgerBalances = ledgerEntries
+                        .GroupBy(e => e.AccountId)
+                        .ToDictionary(
+                            g => g.Key,
+                            g => g.Sum(e =>
+                                e.EntryType == "Credit"
+                                    ? e.Amount
+                                    : -e.Amount));
 
                 // Identify accounts already initialised.
                 var existingOpeningReferences = (await _context.LedgerTransactions
