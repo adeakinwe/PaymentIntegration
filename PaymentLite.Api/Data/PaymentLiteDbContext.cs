@@ -15,6 +15,7 @@ namespace PaymentLite.Api.Data
         public DbSet<OutboxMessage> OutboxMessages { get; set; }
         public DbSet<LedgerTransaction> LedgerTransactions { get; set; }
         public DbSet<LedgerEntry> LedgerEntries { get; set; }
+        public DbSet<User> Users { get; set; }
 
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -204,6 +205,17 @@ namespace PaymentLite.Api.Data
                 entity.HasIndex(x => x.LedgerTransactionId);
 
                 entity.HasIndex(x => x.AccountId);
+            });
+            modelBuilder.Entity<User>(entity =>
+            {
+                entity.HasKey(x => x.Id);
+                entity.HasIndex(e => e.Email).IsUnique();
+                entity.Property(e => e.Email).IsRequired().HasMaxLength(100);
+                entity.HasIndex(e => e.UserName).IsUnique();
+                entity.Property(e => e.UserName).IsRequired().HasMaxLength(100);
+                entity.Property(e => e.Role).IsRequired().HasMaxLength(100);
+                entity.Property(e => e.PasswordHash).IsRequired();
+                entity.Property(e => e.PasswordSalt).IsRequired();
             });
         }
 

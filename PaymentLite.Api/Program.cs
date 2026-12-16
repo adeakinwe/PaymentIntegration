@@ -1,6 +1,9 @@
 using System.Net.Http.Headers;
+using System.Text;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Http.Resilience;
+using Microsoft.IdentityModel.Tokens;
 using PaymentLite.Api;
 using PaymentLite.Api.Data;
 using PaymentLite.Api.Interface;
@@ -89,6 +92,33 @@ builder.Services.AddHostedService<PaymentConsumer>();
 builder.Services.AddHostedService<OutboxRecoveryWorker>();
 builder.Services.AddHostedService<DeadLetterCleanupConsumer>();
 
+// JWT Authentication configuration
+var jwtSettings = builder.Configuration.GetSection("Jwt");
+var jwtKey = jwtSettings.GetValue<string>("Key");
+if (string.IsNullOrEmpty(jwtKey))
+    throw new InvalidOperationException("Jwt:Key is not configured. Add it in appsettings.json.");
+
+var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
+
+builder.Services.AddAuthentication(options =>
+{
+    options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+    options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+})
+.AddJwtBearer(options =>
+{
+    options.TokenValidationParameters = new TokenValidationParameters
+    {
+        ValidateIssuer = true,
+        ValidateAudience = true,
+        ValidateLifetime = true,
+        ValidateIssuerSigningKey = true,
+        ValidIssuer = jwtSettings.GetValue<string>("Issuer"),
+        ValidAudience = jwtSettings.GetValue<string>("Audience"),
+        IssuerSigningKey = key
+    };
+});
+
 var app = builder.Build();
 var env = app.Environment;
 
@@ -98,7 +128,7 @@ var env = app.Environment;
 app.UseSwagger();
 app.UseSwaggerUI();
 
-//app.UseAuthentication();
-//app.UseAuthorization();
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapControllers();
 app.Run();
