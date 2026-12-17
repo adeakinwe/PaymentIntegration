@@ -216,6 +216,7 @@ namespace PaymentLite.Api.Data
                 entity.Property(e => e.Role).IsRequired().HasMaxLength(100);
                 entity.Property(e => e.PasswordHash).IsRequired();
                 entity.Property(e => e.PasswordSalt).IsRequired();
+                entity.Property(e => e.DateTimeCreated).IsRequired();
             });
         }
 

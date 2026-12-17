@@ -136,6 +136,10 @@ builder.Services.AddAuthentication(options =>
 });
 
 var app = builder.Build();
+
+// Database Migration
+DbUpdate.PopulateDb(app);
+
 var env = app.Environment;
 
 //app.UseHttpsRedirection();
