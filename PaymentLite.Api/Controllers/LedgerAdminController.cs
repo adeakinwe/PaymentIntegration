@@ -6,7 +6,7 @@ namespace PaymentLite.Api.Controllers
 {
     [ApiController]
     [Route("api/admin/ledger")]
-    [Authorize]
+    [Authorize(Policy = "AdminOnly")]
     public class LedgerAdminController : ControllerBase
     {
         private readonly IOpeningBalanceService _openingBalanceService;
