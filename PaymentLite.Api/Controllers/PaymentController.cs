@@ -6,7 +6,7 @@ using PaymentLite.Api.Services;
 namespace PaymentLite.Api.Controllers
 {
     [ApiController]
-    [Route("api/[controller]")]
+    [Route("api/payment")]
     public class PaymentController : ControllerBase
     {
         private readonly IPaymentService _paymentService;

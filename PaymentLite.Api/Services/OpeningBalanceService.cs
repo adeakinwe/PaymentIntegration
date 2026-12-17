@@ -35,23 +35,24 @@ namespace PaymentLite.Api.Services
                         "The system opening balance account does not exist.");
                 }
 
-                // Get existing ledger balances: Credits - Debits.
-                // var ledgerBalances = await _context.LedgerEntries
-                //     .GroupBy(e => e.AccountId)
-                //     .Select(g => new
-                //     {
-                //         AccountId = g.Key,
-                //         Balance = g.Sum(e =>
-                //             e.EntryType == "Credit"
-                //                 ? e.Amount
-                //                 : -e.Amount)
-                //     })
-                //     .ToDictionaryAsync(
-                //         x => x.AccountId,
-                //         x => x.Balance,
-                //         cancellationToken);
+                //Get existing ledger balances: Credits - Debits.
+                var ledgerBalances = await _context.LedgerEntries
+                    .GroupBy(e => e.AccountId)
+                    .Select(g => new
+                    {
+                        AccountId = g.Key,
+                        Balance = g.Sum(e =>
+                            e.EntryType == "Credit"
+                                ? e.Amount
+                                : -e.Amount)
+                    })
+                    .ToDictionaryAsync(
+                        x => x.AccountId,
+                        x => x.Balance,
+                        cancellationToken);
                     
-                    /* XUNIT TEST */
+                    /*///////// XUNIT TEST ////////////////*/
+                    /*
                     var ledgerEntries = await _context.LedgerEntries
                         .Select(e => new
                         {
@@ -69,6 +70,8 @@ namespace PaymentLite.Api.Services
                                 e.EntryType == "Credit"
                                     ? e.Amount
                                     : -e.Amount));
+
+                    */
 
                 // Identify accounts already initialised.
                 var existingOpeningReferences = (await _context.LedgerTransactions
