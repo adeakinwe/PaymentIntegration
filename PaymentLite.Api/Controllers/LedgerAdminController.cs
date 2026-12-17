@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PaymentLite.Api.Interface;
 
@@ -5,6 +6,7 @@ namespace PaymentLite.Api.Controllers
 {
     [ApiController]
     [Route("api/admin/ledger")]
+    [Authorize]
     public class LedgerAdminController : ControllerBase
     {
         private readonly IOpeningBalanceService _openingBalanceService;
