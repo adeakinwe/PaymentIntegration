@@ -1,5 +1,5 @@
 
-namespace PaymentLite.Api.Common
+namespace PaymentLite.Api.Utils
 {
     public static class PaymentStatus
     {

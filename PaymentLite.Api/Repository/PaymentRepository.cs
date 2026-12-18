@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using PaymentLite.Api.Common;
+using PaymentLite.Api.Utils;
 using PaymentLite.Api.Data;
 using PaymentLite.Api.Interface;
 using PaymentLite.Api.Models;

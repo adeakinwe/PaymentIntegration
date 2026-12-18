@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Http.Resilience;
 using Microsoft.IdentityModel.Tokens;
@@ -10,6 +11,7 @@ using PaymentLite.Api.Data;
 using PaymentLite.Api.Interface;
 using PaymentLite.Api.Repository;
 using PaymentLite.Api.Services;
+using PaymentLite.Api.Utils;
 using Polly;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -48,6 +50,14 @@ if (!string.IsNullOrWhiteSpace(mysqlPassword) && connectionString.Contains("__DB
 
 builder.Services.AddDbContext<PaymentLiteDbContext>(options =>
         options.UseMySql(connectionString, ServerVersion.AutoDetect(connectionString)));
+        
+builder.Services.AddHealthChecks()
+    .AddDbContextCheck<PaymentLiteDbContext>(
+        name: "mysql",
+        tags: new[] { "ready" })
+    .AddCheck<RabbitMqHealthCheck>(
+        name: "rabbitmq",
+        tags: new[] { "ready" });
 
 builder.Services.AddHttpClient<IPaymentGateway, PaymentGateway>(
     client =>
@@ -142,6 +152,18 @@ builder.Services.AddAuthorization(options =>
 });
 
 var app = builder.Build();
+
+// Liveness: confirms that the API process is running.
+app.MapHealthChecks("/health/live", new HealthCheckOptions
+{
+    Predicate = _ => false
+});
+
+// Readiness: checks whether required dependencies are available.
+app.MapHealthChecks("/health/ready", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("ready")
+});
 
 // Database Migration
 DbUpdate.PopulateDb(app);
