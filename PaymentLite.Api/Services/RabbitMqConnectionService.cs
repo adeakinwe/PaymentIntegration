@@ -1,24 +1,33 @@
 using Microsoft.Extensions.Options;
-using PaymentLite.Api;
 using RabbitMQ.Client;
 
-public class RabbitMqConnectionService : IHostedService, IAsyncDisposable
+namespace PaymentLite.Api.Services;
+
+public class RabbitMqConnectionService : BackgroundService
 {
     private readonly RabbitMqOptions _options;
     private readonly ILogger<RabbitMqConnectionService> _logger;
 
     private IConnection? _connection;
 
+    private readonly SemaphoreSlim _connectionLock = new(1, 1);
+
+    private readonly TaskCompletionSource<bool> _connectionReady =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     private const string DeadLetterExchange = "payment.dlx";
     private const string DeadLetterQueue = "payment.initialization.dlq";
     private const string DeadLetterRoutingKey = "payment.initialization.dead";
     private const string RetryQueue = "payment.initialization.retry";
     private const string RetryRoutingKey = "payment.initialization.retry";
-    private const int RetryDelayMilliseconds = 10000;
+
+    private const int RetryDelaySeconds = 10;
 
     public IConnection Connection =>
-        _connection ?? throw new InvalidOperationException(
-            "RabbitMQ connection has not been established.");
+        _connection is { IsOpen: true } connection
+            ? connection
+            : throw new InvalidOperationException(
+                "RabbitMQ connection is not available.");
 
     public RabbitMqConnectionService(
         IOptions<RabbitMqOptions> options,
@@ -28,96 +37,176 @@ public class RabbitMqConnectionService : IHostedService, IAsyncDisposable
         _logger = logger;
     }
 
-    public async Task StartAsync(CancellationToken cancellationToken)
+    public async Task<IConnection> WaitForConnectionAsync(
+        CancellationToken cancellationToken = default)
     {
-        var factory = new ConnectionFactory
+        await _connectionReady.Task.WaitAsync(cancellationToken);
+
+        while (_connection is not { IsOpen: true })
         {
-            HostName = _options.HostName,
-            Port = _options.Port,
-            UserName = _options.UserName,
-            Password = _options.Password,
+            await Task.Delay(
+                TimeSpan.FromSeconds(1),
+                cancellationToken);
+        }
 
-            AutomaticRecoveryEnabled = true,
-            NetworkRecoveryInterval = TimeSpan.FromSeconds(10),
+        return _connection!;
+    }
 
-            ClientProvidedName = "PaymentIntegration.API"
-        };
-
-        _connection = await factory.CreateConnectionAsync(
-            cancellationToken);
-
-        await using var channel =
-            await _connection.CreateChannelAsync(
-                cancellationToken: cancellationToken);
-
-        // 1. Declare the existing main payment queue.
-        await channel.QueueDeclareAsync(
-            queue: _options.QueueName,
-            durable: true,
-            exclusive: false,
-            autoDelete: false,
-            arguments: null,
-            cancellationToken: cancellationToken);
-
-        // 2. Declare the dead-letter exchange.
-        await channel.ExchangeDeclareAsync(
-            exchange: DeadLetterExchange,
-            type: ExchangeType.Direct,
-            durable: true,
-            autoDelete: false,
-            arguments: null,
-            cancellationToken: cancellationToken);
-
-        // 3. Declare the dead-letter queue.
-        await channel.QueueDeclareAsync(
-            queue: DeadLetterQueue,
-            durable: true,
-            exclusive: false,
-            autoDelete: false,
-            arguments: null,
-            cancellationToken: cancellationToken);
-
-        // 4. Bind the dead-letter queue to the exchange.
-        await channel.QueueBindAsync(
-            queue: DeadLetterQueue,
-            exchange: DeadLetterExchange,
-            routingKey: DeadLetterRoutingKey,
-            cancellationToken: cancellationToken);
-
-        // 5. Declare the retry queue
-        await channel.QueueDeclareAsync(
-            queue: RetryQueue,
-            durable: true,
-            exclusive: false,
-            autoDelete: false,
-            arguments: new Dictionary<string, object?>
+    protected override async Task ExecuteAsync(
+        CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
             {
-                ["x-message-ttl"] = RetryDelayMilliseconds,
-                ["x-dead-letter-exchange"] = "",
-                ["x-dead-letter-routing-key"] = _options.QueueName
-            },
-            cancellationToken: cancellationToken);
+                await ConnectAsync(stoppingToken);
 
-        // 6. Bind the retry queue to the exchange
-        await channel.QueueBindAsync(
-            queue: RetryQueue,
-            exchange: DeadLetterExchange,
-            routingKey: RetryRoutingKey,
-            cancellationToken: cancellationToken);
+                _logger.LogInformation(
+                    "Successfully connected to RabbitMQ.");
 
-        _logger.LogInformation(
-            "Connected to RabbitMQ. Main queue: {QueueName}, DLQ: {DeadLetterQueue}",
-            _options.QueueName,
-            DeadLetterQueue);
+                return;
+            }
+            catch (OperationCanceledException)
+                when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(
+                    ex,
+                    "Unable to connect to RabbitMQ. Retrying in {Delay} seconds.",
+                    RetryDelaySeconds);
+            }
+
+            try
+            {
+                await Task.Delay(
+                    TimeSpan.FromSeconds(RetryDelaySeconds),
+                    stoppingToken);
+            }
+            catch (OperationCanceledException)
+                when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+        }
     }
 
-    public async Task StopAsync(CancellationToken cancellationToken)
+    private async Task ConnectAsync(
+        CancellationToken cancellationToken)
     {
-        await DisposeAsync();
+        await _connectionLock.WaitAsync(cancellationToken);
+
+        try
+        {
+            var factory = new ConnectionFactory
+            {
+                HostName = _options.HostName,
+                Port = _options.Port,
+                UserName = _options.UserName,
+                Password = _options.Password,
+
+                AutomaticRecoveryEnabled = true,
+                NetworkRecoveryInterval = TimeSpan.FromSeconds(10),
+
+                ClientProvidedName = "PaymentIntegration.API"
+            };
+
+            var connection = await factory.CreateConnectionAsync(
+                cancellationToken);
+
+            try
+            {
+                await using var channel =
+                    await connection.CreateChannelAsync(
+                        cancellationToken: cancellationToken);
+
+                // Main payment queue
+                await channel.QueueDeclareAsync(
+                    queue: _options.QueueName,
+                    durable: true,
+                    exclusive: false,
+                    autoDelete: false,
+                    arguments: new Dictionary<string, object?>
+                    {
+                        ["x-dead-letter-exchange"] = DeadLetterExchange,
+                        ["x-dead-letter-routing-key"] = RetryRoutingKey
+                    },
+                    cancellationToken: cancellationToken);
+                    
+                // Dead-letter exchange
+                await channel.ExchangeDeclareAsync(
+                    exchange: DeadLetterExchange,
+                    type: ExchangeType.Direct,
+                    durable: true,
+                    autoDelete: false,
+                    arguments: null,
+                    cancellationToken: cancellationToken);
+
+                // Dead-letter queue
+                await channel.QueueDeclareAsync(
+                    queue: DeadLetterQueue,
+                    durable: true,
+                    exclusive: false,
+                    autoDelete: false,
+                    arguments: null,
+                    cancellationToken: cancellationToken);
+
+                // Bind Dead-letter queue to Exchange
+                await channel.QueueBindAsync(
+                    queue: DeadLetterQueue,
+                    exchange: DeadLetterExchange,
+                    routingKey: DeadLetterRoutingKey,
+                    cancellationToken: cancellationToken);
+
+                // Retry queue
+                await channel.QueueDeclareAsync(
+                    queue: RetryQueue,
+                    durable: true,
+                    exclusive: false,
+                    autoDelete: false,
+                    arguments: new Dictionary<string, object?>
+                    {
+                        ["x-message-ttl"] = RetryDelaySeconds * 1000,
+                        ["x-dead-letter-exchange"] = "",
+                        ["x-dead-letter-routing-key"] = _options.QueueName
+                    },
+                    cancellationToken: cancellationToken);
+
+                // Bind Retry queue to Exchange
+                await channel.QueueBindAsync(
+                    queue: RetryQueue,
+                    exchange: DeadLetterExchange,
+                    routingKey: RetryRoutingKey,
+                    cancellationToken: cancellationToken);
+
+                _connection = connection;
+
+                _connectionReady.TrySetResult(true);
+
+                _logger.LogInformation(
+                    "RabbitMQ topology initialized. Main queue: {QueueName}, DLQ: {DeadLetterQueue}",
+                    _options.QueueName,
+                    DeadLetterQueue);
+            }
+            catch
+            {
+                await connection.DisposeAsync();
+                throw;
+            }
+        }
+        finally
+        {
+            _connectionLock.Release();
+        }
     }
 
-    public async ValueTask DisposeAsync()
+    public override async Task StopAsync(
+        CancellationToken cancellationToken)
     {
+        await base.StopAsync(cancellationToken);
+
         if (_connection is not null)
         {
             await _connection.DisposeAsync();

@@ -33,16 +33,18 @@ namespace PaymentLite.Api.Services
             {
                 if (_channel == null || !_channel.IsOpen)
                 {
+                    var connection = await _connectionService
+                        .WaitForConnectionAsync(cancellationToken);
+
                     var channelOptions = new CreateChannelOptions(
                         publisherConfirmationsEnabled: true,
                         publisherConfirmationTrackingEnabled: true);
 
-                    _channel = await _connectionService.Connection
-                        .CreateChannelAsync(
-                            channelOptions,
-                            cancellationToken);
+                    _channel = await connection.CreateChannelAsync(
+                        channelOptions,
+                        cancellationToken);
                 }
-
+                
                 var body = Encoding.UTF8.GetBytes(payload);
 
                 var properties = new BasicProperties
@@ -100,13 +102,15 @@ namespace PaymentLite.Api.Services
             IReadOnlyBasicProperties originalProperties,
             CancellationToken cancellationToken = default)
         {
+            var connection = await _connectionService
+                .WaitForConnectionAsync(cancellationToken);
+
             await using var channel =
-                await _connectionService.Connection.CreateChannelAsync(
+                await connection.CreateChannelAsync(
                     new CreateChannelOptions(
                         publisherConfirmationsEnabled: true,
                         publisherConfirmationTrackingEnabled: true),
                     cancellationToken: cancellationToken);
-
             var properties = new BasicProperties
             {
                 Persistent = true,

@@ -33,11 +33,13 @@ namespace PaymentLite.Api.Services
         protected override async Task ExecuteAsync(
             CancellationToken stoppingToken)
         {
-            await using var channel =
-                await _connectionService.Connection
-                    .CreateChannelAsync(
-                        cancellationToken: stoppingToken);
+            var connection = await _connectionService
+                .WaitForConnectionAsync(stoppingToken);
 
+            await using var channel =
+                await connection.CreateChannelAsync(
+                    cancellationToken: stoppingToken);
+                    
             // Process one message at a time.
             await channel.BasicQosAsync(
                 prefetchSize: 0,

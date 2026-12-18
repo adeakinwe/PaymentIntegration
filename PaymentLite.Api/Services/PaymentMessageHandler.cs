@@ -132,13 +132,15 @@ namespace PaymentLite.Api.Services
 
             if (!claimed)
             {
-                _logger.LogInformation(
-                    "Payment {PaymentId} is already being processed " +
-                    "or has reached a terminal state. Skipping this delivery.",
+                _logger.LogWarning(
+                    "Unable to claim payment {PaymentId}. " +
+                    "It may already be processing or have an active claim.",
                     payment.Id);
 
-                return;
-            }
+                throw new InvalidOperationException(
+                    $"Payment {payment.Id} could not be claimed for processing.");
+            }            
+            
             // 7. Call the external payment gateway.
             PaymentGatewayResponse gatewayResult;
 

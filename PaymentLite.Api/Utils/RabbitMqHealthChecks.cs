@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using PaymentLite.Api.Services;
 
 namespace PaymentLite.Api.Utils
 {
