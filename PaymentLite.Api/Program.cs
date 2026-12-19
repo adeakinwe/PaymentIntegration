@@ -162,7 +162,16 @@ app.MapHealthChecks("/health/live", new HealthCheckOptions
 // Readiness: checks whether required dependencies are available.
 app.MapHealthChecks("/health/ready", new HealthCheckOptions
 {
-    Predicate = check => check.Tags.Contains("ready")
+    Predicate = check => check.Tags.Contains("ready"),
+    ResponseWriter = async (context, report) =>
+    {
+        context.Response.ContentType = "application/json";
+
+        await context.Response.WriteAsJsonAsync(new
+        {
+            status = report.Status.ToString()
+        });
+    }
 });
 
 // Database Migration
