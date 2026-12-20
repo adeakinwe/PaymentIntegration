@@ -8,6 +8,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using PaymentLite.Api;
 using PaymentLite.Api.Data;
+using PaymentLite.Api.Exceptions;
 using PaymentLite.Api.Interface;
 using PaymentLite.Api.Repository;
 using PaymentLite.Api.Services;
@@ -18,6 +19,10 @@ var builder = WebApplication.CreateBuilder(args);
 
 //Add Controller
 builder.Services.AddControllers();
+
+//Global Exception Handling
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+builder.Services.AddProblemDetails();
 
 //Add Swagger
 builder.Services.AddEndpointsApiExplorer();
@@ -152,6 +157,14 @@ builder.Services.AddAuthorization(options =>
 });
 
 var app = builder.Build();
+
+// app.UseExceptionHandler();
+
+// app.MapGet("/test-exception", () =>
+// {
+//     throw new InvalidOperationException(
+//         "This is a test exception.");
+// });
 
 // Liveness: confirms that the API process is running.
 app.MapHealthChecks("/health/live", new HealthCheckOptions
