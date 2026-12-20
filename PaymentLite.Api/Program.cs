@@ -158,7 +158,7 @@ builder.Services.AddAuthorization(options =>
 
 var app = builder.Build();
 
-// app.UseExceptionHandler();
+app.UseExceptionHandler();
 
 // app.MapGet("/test-exception", () =>
 // {
