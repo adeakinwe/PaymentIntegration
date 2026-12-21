@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
 using PaymentLite.Api.DTOs;
+using PaymentLite.Api.Exceptions;
 using PaymentLite.Api.Interface;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
@@ -71,6 +72,10 @@ namespace BankingLite.Api.Controllers
             {
                 var user = await _userRepo.GetUserByUserNameOrEmail(searchParam);
                 return Ok(user);
+            }
+            catch (NotFoundException ex)
+            {
+                throw new NotFoundException($"{ex.Message}");
             }
             catch (Exception ex)
             {

@@ -160,11 +160,15 @@ var app = builder.Build();
 
 app.UseExceptionHandler();
 
-// app.MapGet("/test-exception", () =>
-// {
-//     throw new InvalidOperationException(
-//         "This is a test exception.");
-// });
+app.MapGet("/test-not-found", () =>
+{
+    throw new NotFoundException(
+        "The requested payment was not found.");
+})
+.WithName("TestNotFound")
+.WithTags("Testing")
+.ProducesProblem(StatusCodes.Status404NotFound)
+.ProducesProblem(StatusCodes.Status500InternalServerError);
 
 // Liveness: confirms that the API process is running.
 app.MapHealthChecks("/health/live", new HealthCheckOptions

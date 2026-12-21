@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using PaymentLite.Api.Data;
 using PaymentLite.Api.DTOs;
+using PaymentLite.Api.Exceptions;
 using PaymentLite.Api.Interface;
 using PaymentLite.Api.Models;
 
@@ -27,7 +28,7 @@ namespace PaymentLite.Api.Repository
                     Email = u.Email,
                     Role = u.Role
                 })
-                .FirstOrDefaultAsync() ?? throw new Exception("User not found");
+                .FirstOrDefaultAsync() ?? throw new NotFoundException("User not found");
         }
 
         public async Task<UserResponse> GetUserByUserNameOrEmail(string searchParam)
@@ -41,14 +42,14 @@ namespace PaymentLite.Api.Repository
                     Email = u.Email,
                     Role = u.Role
                 })
-                .FirstOrDefaultAsync() ?? throw new Exception("User not found");
+                .FirstOrDefaultAsync() ?? throw new NotFoundException("User not found");
         }
 
         public async Task<UserResponse> Login(LoginRequest request)
         {
             var user = await _dbContext.Users.SingleOrDefaultAsync(u => u.UserName == request.UserName);
             if (user == null)
-                throw new Exception("User not found");
+                throw new NotFoundException("User not found");
 
             if (!VerifyPasswordHash(request.Password, user.PasswordHash, user.PasswordSalt))
                 throw new Exception("Invalid password");
