@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using PaymentLite.Api.DTOs;
 using PaymentLite.Api.Exceptions;
+using PaymentLite.Api.Filters;
 using PaymentLite.Api.Interface;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
@@ -66,6 +68,7 @@ namespace BankingLite.Api.Controllers
         }
 
         [HttpGet("user/{searchParam}")]
+        [EnableRateLimiting(RateLimitPolicies.PublicRead)]
         public async Task<IActionResult> GetUserByEmail(string searchParam)     
         {
             try

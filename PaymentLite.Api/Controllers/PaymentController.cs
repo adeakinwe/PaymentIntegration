@@ -1,12 +1,15 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using PaymentLite.Api.DTOs;
+using PaymentLite.Api.Filters;
 using PaymentLite.Api.Services;
 
 namespace PaymentLite.Api.Controllers
 {
     [ApiController]
     [Route("api/payment")]
+    [EnableRateLimiting(RateLimitPolicies.Sensitive)]
     public class PaymentController : ControllerBase
     {
         private readonly IPaymentService _paymentService;

@@ -9,6 +9,7 @@ using Microsoft.OpenApi.Models;
 using PaymentLite.Api;
 using PaymentLite.Api.Data;
 using PaymentLite.Api.Exceptions;
+using PaymentLite.Api.Filters;
 using PaymentLite.Api.Interface;
 using PaymentLite.Api.Repository;
 using PaymentLite.Api.Services;
@@ -48,6 +49,8 @@ builder.Services.AddSwaggerGen(options =>
     // Only apply auth to [Authorize] endpoints
     options.OperationFilter<AuthorizeCheckOperationFilter>();
 });
+
+builder.Services.AddApiRateLimiting();
 
 //Get password AND Register DbContext
 string mysqlPassword = Environment.GetEnvironmentVariable("MYSQL_ROOT_PASSWORD") ?? throw new InvalidOperationException("Environment variable MYSQL_ROOT_PASSWORD is not set.");
@@ -208,6 +211,7 @@ var env = app.Environment;
 // Configure the HTTP request pipeline.
 app.UseSwagger();
 app.UseSwaggerUI();
+app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseAuthorization();

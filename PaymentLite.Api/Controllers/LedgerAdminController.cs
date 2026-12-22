@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using PaymentLite.Api.Filters;
 using PaymentLite.Api.Interface;
 
 namespace PaymentLite.Api.Controllers
@@ -7,6 +9,7 @@ namespace PaymentLite.Api.Controllers
     [ApiController]
     [Route("api/admin/ledger")]
     [Authorize(Policy = "AdminOnly")]
+    [EnableRateLimiting(RateLimitPolicies.WriteHeavy)]
     public class LedgerAdminController : ControllerBase
     {
         private readonly IOpeningBalanceService _openingBalanceService;
