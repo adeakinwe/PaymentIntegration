@@ -1,12 +1,14 @@
 # PaymentIntegration
 
-PaymentIntegration is a .NET 8 RESTful payment processing API that demonstrates reliable payment orchestration in a distributed system. It combines **idempotency, optimistic concurrency control, transactional database operations, an immutable double-entry ledger, the transactional outbox pattern, and asynchronous message processing with RabbitMQ**.
+PaymentIntegration is a .NET RESTful payment processing API demonstrating reliable payment orchestration in a distributed application architecture. It combines **idempotency, optimistic concurrency control, transactional database operations, an immutable double-entry ledger, the transactional outbox pattern, asynchronous message processing with RabbitMQ, and Redis-backed distributed rate limiting**.
 
 Rather than performing the external gateway operation directly within the API request, the application persists the payment request and an associated outbox message in a single database transaction. A background publisher subsequently delivers the message to RabbitMQ, where a payment consumer processes it through an external payment gateway.
 
 The application also maintains an immutable financial ledger that records payment movements and reversals using balanced debit and credit entries. Database-level enforcement protects posted ledger records against modification and deletion.
 
-This architecture provides a foundation for reliable payment processing, asynchronous execution, financial record integrity, retry handling, compensation, and reconciliation.
+Additional application-hardening capabilities include JWT authentication, role-based authorization, centralized exception handling, structured logging with Serilog, and application health checks.
+
+This architecture provides a foundation for reliable payment processing, asynchronous execution, financial record integrity, distributed request protection, retry handling, compensation, and reconciliation.
 
 ## Overview
 
@@ -27,6 +29,10 @@ The application exposes a payment endpoint that:
 - Maintains immutable ledger transactions and entries.
 - Provides opening-balance initialization for accounts that existed before ledger implementation.
 - Provides ledger balance verification and account reconciliation.
+- Supports JWT authentication and role-based authorization.
+- Applies global and endpoint-specific distributed rate limits using Redis.
+- Uses centralized exception handling and structured application logging.
+- Exposes separate liveness and readiness health-check endpoints.
 
 ## Architecture
 
@@ -41,6 +47,9 @@ The application follows an asynchronous payment processing architecture built ar
                    PaymentController
                            |
                            v
+              Redis Rate Limiting Middleware
+                           |
+                           v
                      PaymentService
                            |
                            v
@@ -50,7 +59,7 @@ The application follows an asynchronous payment processing architecture built ar
                | Payment                 |
                | IdempotencyRecord       |
                | OutboxMessage           |
-               | LedgerTransaction      |
+               | LedgerTransaction       |
                | LedgerEntries           |
                ---------------------------
                            |
@@ -85,22 +94,25 @@ The application follows an asynchronous payment processing architecture built ar
                   Ledger Reversal Entries
 ```
 
+Redis provides a shared rate-limiting store for API instances. Authentication, authorization, exception handling, logging, and health checks operate as supporting application infrastructure.
+
 ### Processing Flow
 
 1. The client submits a payment request with an `Idempotency-Key`.
-2. The API validates the request and checks account balances.
-3. The application begins a database transaction.
-4. Sender and receiver account balances are updated.
-5. The payment, idempotency record, and outbox message are created.
-6. A corresponding double-entry ledger transaction is created, recording a debit against the sender and a credit against the receiver.
-7. All changes are committed atomically.
-8. `OutboxPublisher` polls pending outbox messages and publishes them to RabbitMQ.
-9. The publisher waits for broker confirmation before marking the corresponding outbox message as `Published`.
-10. `PaymentConsumer` receives messages from the `payment.initialization` queue.
-11. `PaymentMessageHandler` retrieves the associated outbox record and payment, validates the event, and invokes the external payment gateway.
-12. Payment and outbox statuses are updated based on gateway processing outcomes.
-13. Where a payment requires compensation, the application restores the affected account balances and creates a separate reversal ledger transaction.
-14. Original ledger transactions and entries remain unchanged.
+2. The request passes through the Redis-backed rate-limiting middleware.
+3. The API validates the request and checks account balances.
+4. The application begins a database transaction.
+5. Sender and receiver account balances are updated.
+6. The payment, idempotency record, and outbox message are created.
+7. A corresponding double-entry ledger transaction is created, recording a debit against the sender and a credit against the receiver.
+8. All changes are committed atomically.
+9. `OutboxPublisher` polls pending outbox messages and publishes them to RabbitMQ.
+10. The publisher waits for broker confirmation before marking the corresponding outbox message as `Published`.
+11. `PaymentConsumer` receives messages from the `payment.initialization` queue.
+12. `PaymentMessageHandler` retrieves the associated outbox record and payment, validates the event, and invokes the external payment gateway.
+13. Payment and outbox statuses are updated based on gateway processing outcomes.
+14. Where a payment requires compensation, the application restores the affected account balances and creates a separate reversal ledger transaction.
+15. Original ledger transactions and entries remain unchanged.
 
 ## Technology Stack
 
@@ -112,9 +124,13 @@ The application follows an asynchronous payment processing architecture built ar
 - MySQL
 - RabbitMQ 4.x
 - RabbitMQ.Client 7.x
+- Redis 7
+- StackExchange.Redis
 - HTTP Client Factory / HttpClient
 - Polly
+- Serilog
 - Swagger / OpenAPI
+- JWT authentication and authorization
 - Docker and Docker Compose
 
 ## Solution Structure
@@ -124,21 +140,20 @@ PaymentIntegration/
 ├── PaymentLite.Api/
 │   ├── Controllers/
 │   │   ├── PaymentController.cs
-│   │   └── LedgerAdminController.cs
+│   │   ├── LedgerAdminController.cs
+│   │   └── ...
 │   ├── Data/
 │   ├── DTOs/
+│   ├── Exceptions/
+│   ├── Filters/
 │   ├── Interface/
-│   │   ├── ILedgerService.cs
-│   │   ├── IOpeningBalanceService.cs
-│   │   └── ...
+│   ├── RateLimiting/
+│   │   ├── RedisRateLimitingMiddleware.cs
+│   │   │── RedisRateLimitAttribute.cs
+│   │   ├── RateLimitPolicies.cs
+|   |   └── ...
 │   ├── Migrations/
 │   ├── Models/
-│   │   ├── Account.cs
-│   │   ├── Payment.cs
-│   │   ├── LedgerTransaction.cs
-│   │   ├── LedgerEntry.cs
-│   │   ├── IdempotencyRecord.cs
-│   │   └── OutboxMessage.cs
 │   ├── Repository/
 │   ├── Services/
 │   │   ├── PaymentService.cs
@@ -149,7 +164,10 @@ PaymentIntegration/
 │   │   ├── OutboxPublisher.cs
 │   │   ├── PaymentConsumer.cs
 │   │   ├── RabbitMqPublisher.cs
-│   │   └── RabbitMqConnectionService.cs
+│   │   ├── RabbitMqConnectionService.cs
+│   │   └── RateLimiting/
+│   │       ├── RedisRateLimiter.cs
+│   │       └── ...
 │   ├── appsettings.json
 │   ├── appsettings.Development.json
 │   ├── PaymentLite.Api.csproj
@@ -161,7 +179,7 @@ PaymentIntegration/
 └── README.md
 ```
 
-*The structure above highlights the principal components; exact filenames and folder locations may differ as the project evolves.*
+*The structure above highlights principal components. Exact filenames and folder locations may differ as the project evolves.*
 
 ## Core Components
 
@@ -180,7 +198,7 @@ The controller delegates payment processing to `PaymentService`, keeping HTTP co
 - Initialising opening balances for existing accounts.
 - Reconciling account balances against their ledger records.
 
-These operations are separate from the normal payment processing workflow.
+Administrative operations are protected through role-based authorization.
 
 ### 2. Payment Service
 
@@ -234,9 +252,11 @@ The application uses:
 - Outbox record IDs as message identifiers.
 - Manual consumer acknowledgements.
 - Consumer prefetch configuration to control message delivery.
-- Dead-letter handling for messages that exhaust their processing retries.
+- Retry queues and dead-letter handling for messages that exhaust their processing retries.
 
-**Queue:** `payment.initialization`
+**Main queue:** `payment.initialization`
+
+**Dead-letter queue:** `payment.initialization.dlq`
 
 Using the outbox record ID as the RabbitMQ `MessageId` allows the consumer to correlate a delivered message with its persisted database record.
 
@@ -311,8 +331,6 @@ For example, a payment of ₦25,000 between two customer accounts produces:
 
 #### Ledger Principles
 
-The implementation follows these principles:
-
 - Every posted transaction must balance.
 - Ledger entries are immutable after insertion.
 - Posted transactions cannot be modified or deleted.
@@ -384,7 +402,98 @@ The system opening-balance account is excluded from ordinary customer account re
 
 Reconciliation does not automatically adjust account balances or modify ledger entries. Discrepancies require investigation before corrective accounting entries are considered.
 
-### 10. Repository and Data Access Layers
+### 10. Redis-Backed Distributed Rate Limiting
+
+The application uses Redis and StackExchange.Redis to maintain shared rate-limit counters across API processes.
+
+Unlike an in-memory rate limiter, Redis allows multiple application instances to use a common counter store. This helps enforce consistent limits when requests are distributed across instances.
+
+The implementation uses:
+
+- A shared Redis connection through `IConnectionMultiplexer`.
+- A custom `IRedisRateLimiter` abstraction.
+- Redis Lua scripting to atomically increment request counters and set expiration.
+- A custom `RedisRateLimitingMiddleware`.
+- Endpoint-specific rate-limit attributes.
+- A global rate limit applied to incoming requests.
+
+#### Rate-Limit Policies
+
+| Policy | Request Limit | Window |
+|---|---:|---|
+| Global | 200 requests | 5 minute |
+| WriteHeavy | 2 requests | 1 minute |
+| Sensitive | 1 request | 1 minute |
+| PublicRead | 100 requests | 5 minutes |
+
+The policy limits are configurable in the middleware implementation.
+
+The middleware identifies clients using their authenticated user ID where available, falling back to the remote IP address for anonymous requests.
+
+Requests exceeding the applicable limit receive HTTP `429 Too Many Requests`, together with a `Retry-After` header.
+
+The global limit is checked before any endpoint-specific policy. Consequently, a request must pass both the global limit and any applicable endpoint policy.
+
+The shared-counter behaviour has been tested using multiple local API processes connected to the same Redis instance.
+
+### 11. Authentication and Authorization
+
+The application implements JWT-based authentication and role-based authorization.
+
+Authentication endpoints support user registration, login, and retrieving user information.
+
+Administrative operations are protected through authorization policies, including the `AdminOnly` policy.
+
+This separates ordinary API access from privileged ledger administration and other restricted operations.
+
+### 12. Centralized Exception Handling
+
+The application uses ASP.NET Core's centralized exception-handling mechanism through `IExceptionHandler`.
+
+`GlobalExceptionHandler` provides a consistent way to handle unhandled application exceptions.
+
+It:
+
+- Logs exceptions through the application's logging infrastructure.
+- Returns standardized `ProblemDetails` responses.
+- Maps known application exceptions to appropriate HTTP status codes.
+- Avoids exposing internal exception details in production responses.
+- Includes development-only diagnostic information where configured.
+
+This keeps exception-handling logic out of individual controllers and promotes consistent API error responses.
+
+### 13. Logging and Observability
+
+The application uses Serilog for structured application logging.
+
+Logging is configured to write to the console and rolling log files.
+
+The file logging configuration includes:
+
+- Daily rolling log files.
+- A configurable retention limit.
+- File-size limits and rolling.
+- Timestamp and log-level information.
+- Source context and exception details.
+
+The logging infrastructure uses the standard `ILogger` abstraction within application components, allowing logging to remain decoupled from the underlying provider.
+
+### 14. Application Health Checks
+
+The application exposes separate liveness and readiness endpoints.
+
+| Endpoint | Purpose |
+|---|---|
+| `/health/live` | Indicates whether the application process is alive. |
+| `/health/ready` | Checks whether configured critical dependencies are available. |
+
+The readiness checks include the database and RabbitMQ connection.
+
+Liveness is kept separate from dependency readiness so that a temporary dependency outage does not automatically imply that the application process itself is unhealthy.
+
+These endpoints provide a foundation for container orchestration platforms such as Kubernetes to monitor application availability.
+
+### 15. Repository and Data Access Layers
 
 The repository layer abstracts database operations through interfaces, including:
 
@@ -403,6 +512,7 @@ The principal entities include:
 - `LedgerEntry`
 - `IdempotencyRecord`
 - `OutboxMessage`
+- `User`
 
 ## Request Contract
 
@@ -496,7 +606,8 @@ Example database configuration:
 ```json
 {
   "ConnectionStrings": {
-    "Conn": "Server=localhost;Port=3306;Database=PAYMENTLITEDB;User=your_user;Password=your_password;"
+    "Conn": "Server=localhost;Port=3306;Database=PAYMENTLITEDB;User=your_user;Password=your_password;",
+    "Redis": "localhost:6379,abortConnect=false"
   }
 }
 ```
@@ -515,7 +626,7 @@ Example RabbitMQ development configuration:
 }
 ```
 
-Keep real database credentials, RabbitMQ passwords, and gateway secrets out of source control. Use environment variables or a local secrets provider for sensitive configuration.
+Keep real database credentials, RabbitMQ passwords, JWT signing keys, Redis credentials where applicable, and gateway secrets out of source control. Use environment variables or a local secrets provider for sensitive configuration.
 
 ## Local Setup
 
@@ -536,13 +647,13 @@ cd PaymentIntegration
 
 ### 2. Configure application settings
 
-Configure the MySQL connection string, RabbitMQ connection details, and external gateway credentials.
+Configure the MySQL connection string, Redis connection string, RabbitMQ connection details, JWT settings, and external gateway credentials.
 
 Use your local development configuration or environment variables.
 
-### 3. Start RabbitMQ
+### 3. Start infrastructure services
 
-Start the RabbitMQ container:
+Start the Docker Compose services:
 
 ```bash
 docker compose up -d
@@ -554,8 +665,21 @@ The development configuration exposes:
 |---|---|
 | RabbitMQ AMQP | `localhost:5672` |
 | RabbitMQ Management UI | `http://localhost:15672` |
+| Redis | `localhost:6379` |
 
 Use the RabbitMQ credentials configured in your development environment to access the management dashboard.
+
+To verify Redis is running:
+
+```bash
+docker exec -it paymentlite-redis redis-cli ping
+```
+
+Expected response:
+
+```text
+PONG
+```
 
 ### 4. Restore dependencies
 
@@ -599,12 +723,13 @@ dotnet publish PaymentLite.Api -c Release
 
 ## Current Implementation and Future Improvements
 
-The project is being developed incrementally to explore distributed payment processing, accounting integrity, and reliability patterns.
+The project is being developed incrementally to explore distributed payment processing, accounting integrity, reliability patterns, and backend application hardening.
 
-Implemented capabilities include:
+### Implemented Capabilities
 
 - ASP.NET Core payment API.
 - MySQL persistence with Entity Framework Core.
+- JWT authentication and role-based authorization.
 - Client-side idempotency records.
 - Optimistic concurrency control.
 - Transactional database operations.
@@ -616,23 +741,35 @@ Implemented capabilities include:
 - Payment message handler.
 - Gateway idempotency and ambiguous-outcome status lookup.
 - Retry and exponential backoff for outbox publication.
-- Dead-letter handling and payment compensation.
+- Consumer retry and dead-letter handling.
+- Payment compensation.
 - Immutable double-entry ledger.
 - Atomic payment ledger posting.
 - Compensating ledger reversal transactions.
 - Database-trigger enforcement of ledger immutability.
 - Opening-balance initialisation for existing accounts.
 - Ledger balance verification and account reconciliation.
+- Redis-backed distributed rate limiting.
+- Centralized exception handling.
+- Structured logging with Serilog.
+- Application liveness and readiness health checks.
+- Docker Compose infrastructure for RabbitMQ and Redis.
 
-Further improvements include:
+### Future Improvements
 
-- Automated unit and integration tests covering ledger invariants and concurrency.
-- Stronger consumer-side concurrency protection.
+- Redis failure handling and resilience testing.
+- More comprehensive automated unit and integration tests covering payment processing, ledger invariants, concurrency, and message recovery.
+- Stronger consumer-side concurrency protection and recovery testing.
 - More comprehensive reconciliation and operational reporting.
-- Monitoring, structured tracing, and operational metrics.
-- Authentication and role-based authorization for administrative endpoints.
-- Modular monolith refactoring and clearer separation of application, domain, and infrastructure responsibilities.
-- Deployment automation and production-ready CI/CD.
+- Metrics, distributed tracing, and enhanced observability.
+- Modular monolith refactoring with clearer separation of Identity, Accounts, Payments, Ledger, and Messaging modules.
+- Independent background worker deployment for message publishing and consumption.
+- More explicit Saga orchestration and recovery for multi-step payment workflows.
+- gRPC for selected synchronous service-to-service communication.
+- Redis caching for appropriate reference and read-heavy data.
+- Evaluation of independently deployable microservices where justified by system requirements.
+- Automated CI/CD pipelines and deployment to Azure.
+- Kubernetes deployment, monitoring, scaling, and operational management.
 
 ## Reference Files
 
@@ -650,9 +787,12 @@ Further improvements include:
 | `PaymentConsumer.cs` | Consumes RabbitMQ messages |
 | `RabbitMqPublisher.cs` | RabbitMQ message publishing |
 | `RabbitMqConnectionService.cs` | RabbitMQ connection lifecycle |
+| `RedisRateLimiter.cs` | Redis-backed distributed rate-limit implementation |
+| `RedisRateLimitingMiddleware.cs` | Applies global and endpoint-specific rate limits |
+| `GlobalExceptionHandler.cs` | Centralized exception handling |
 | `PaymentLiteDbContext.cs` | EF Core database configuration |
 | `SETUP.md` | Supplementary setup instructions |
 
 ---
 
-**PaymentIntegration** demonstrates how a conventional payment API can evolve into a reliable asynchronous payment processing system with transactional messaging, idempotency, optimistic concurrency, immutable double-entry accounting, compensation, and financial reconciliation.
+**PaymentIntegration** demonstrates how a conventional payment API can evolve into a reliable asynchronous payment processing system with transactional messaging, idempotency, optimistic concurrency, immutable double-entry accounting, compensation, financial reconciliation, and distributed infrastructure controls.
