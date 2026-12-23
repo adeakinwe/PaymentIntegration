@@ -1,4 +1,4 @@
-namespace PaymentLite.Api.Filters
+namespace PaymentLite.Api.Services.RateLimiting
 {
     public static class RateLimitPolicies
     {

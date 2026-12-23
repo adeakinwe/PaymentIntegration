@@ -9,13 +9,14 @@ using Microsoft.OpenApi.Models;
 using PaymentLite.Api;
 using PaymentLite.Api.Data;
 using PaymentLite.Api.Exceptions;
-using PaymentLite.Api.Filters;
 using PaymentLite.Api.Interface;
 using PaymentLite.Api.Repository;
 using PaymentLite.Api.Services;
+using PaymentLite.Api.Services.RateLimiting;
 using PaymentLite.Api.Utils;
 using Polly;
 using Serilog;
+using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -65,7 +66,8 @@ if (!string.IsNullOrWhiteSpace(mysqlPassword) && connectionString.Contains("__DB
 
 builder.Services.AddDbContext<PaymentLiteDbContext>(options =>
         options.UseMySql(connectionString, ServerVersion.AutoDetect(connectionString)));
-        
+
+// Health Check
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<PaymentLiteDbContext>(
         name: "mysql",
@@ -133,6 +135,18 @@ builder.Services.AddHostedService<PaymentConsumer>();
 builder.Services.AddHostedService<OutboxRecoveryWorker>();
 builder.Services.AddHostedService<DeadLetterCleanupConsumer>();
 
+// Redis
+builder.Services.AddSingleton<IRedisRateLimiter,RedisRateLimiter>();
+builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
+{
+    var configuration = sp.GetRequiredService<IConfiguration>();
+
+    var connectionString =
+        configuration.GetConnectionString("Redis");
+
+    return ConnectionMultiplexer.Connect(connectionString!);
+});
+
 // JWT Authentication configuration
 var jwtSettings = builder.Configuration.GetSection("Jwt");
 var jwtKey = jwtSettings.GetValue<string>("Key");
@@ -168,6 +182,16 @@ builder.Services.AddAuthorization(options =>
 
 var app = builder.Build();
 
+// Test Redis connection
+var redis = app.Services.GetRequiredService<IConnectionMultiplexer>();
+
+var database = redis.GetDatabase();
+
+await database.PingAsync();
+
+app.Logger.LogInformation("Redis connection successful.");
+
+// Global Exception Handling
 app.UseExceptionHandler();
 
 app.MapGet("/test-not-found", () =>
@@ -216,4 +240,5 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+
 app.Run();

@@ -1,6 +1,6 @@
 using System.Threading.RateLimiting;
 
-namespace PaymentLite.Api.Filters
+namespace PaymentLite.Api.Services.RateLimiting
 {
     public static class RateLimitExtensions
     {

@@ -1,8 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using PaymentLite.Api.Filters;
 using PaymentLite.Api.Interface;
+using PaymentLite.Api.Services.RateLimiting;
 
 namespace PaymentLite.Api.Controllers
 {
