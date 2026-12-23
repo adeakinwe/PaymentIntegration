@@ -1,4 +1,4 @@
-namespace PaymentLite.Api.Services.RateLimiting
+namespace PaymentLite.Api.Interface
 {
     public interface IRedisRateLimiter
     {

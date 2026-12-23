@@ -10,6 +10,7 @@ using PaymentLite.Api;
 using PaymentLite.Api.Data;
 using PaymentLite.Api.Exceptions;
 using PaymentLite.Api.Interface;
+using PaymentLite.Api.RateLimiting;
 using PaymentLite.Api.Repository;
 using PaymentLite.Api.Services;
 using PaymentLite.Api.Services.RateLimiting;
@@ -50,8 +51,6 @@ builder.Services.AddSwaggerGen(options =>
     // Only apply auth to [Authorize] endpoints
     options.OperationFilter<AuthorizeCheckOperationFilter>();
 });
-
-builder.Services.AddApiRateLimiting();
 
 //Get password AND Register DbContext
 string mysqlPassword = Environment.GetEnvironmentVariable("MYSQL_ROOT_PASSWORD") ?? throw new InvalidOperationException("Environment variable MYSQL_ROOT_PASSWORD is not set.");
@@ -191,7 +190,7 @@ await database.PingAsync();
 
 app.Logger.LogInformation("Redis connection successful.");
 
-// Global Exception Handling
+// Test Global Exception Handling
 app.UseExceptionHandler();
 
 app.MapGet("/test-not-found", () =>
@@ -235,9 +234,10 @@ var env = app.Environment;
 // Configure the HTTP request pipeline.
 app.UseSwagger();
 app.UseSwaggerUI();
-app.UseRateLimiter();
 
+app.UseRouting();
 app.UseAuthentication();
+app.UseMiddleware<RedisRateLimitingMiddleware>();
 app.UseAuthorization();
 app.MapControllers();
 

@@ -1,3 +1,4 @@
+using PaymentLite.Api.Interface;
 using StackExchange.Redis;
 
 namespace PaymentLite.Api.Services.RateLimiting
