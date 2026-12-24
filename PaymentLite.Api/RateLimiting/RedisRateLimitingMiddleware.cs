@@ -1,15 +1,18 @@
 using System.Security.Claims;
 using PaymentLite.Api.Interface;
+using StackExchange.Redis;
 
 namespace PaymentLite.Api.RateLimiting
 {
     public class RedisRateLimitingMiddleware
     {
         private readonly RequestDelegate _next;
+        private readonly ILogger<RedisRateLimitingMiddleware> _logger;
 
-        public RedisRateLimitingMiddleware(RequestDelegate next)
+        public RedisRateLimitingMiddleware(RequestDelegate next, ILogger<RedisRateLimitingMiddleware> logger)
         {
             _next = next;
+            _logger = logger;
         }
 
         public async Task InvokeAsync(HttpContext context, IRedisRateLimiter rateLimiter)
@@ -24,31 +27,52 @@ namespace PaymentLite.Api.RateLimiting
             var (policy, permitLimit, window) = GetPolicy(context);
 
             // Apply global limit and the endpoint-specific policy.
-            var globalResult = await rateLimiter.CheckLimitAsync(
-                "Global", clientKey, 200, TimeSpan.FromMinutes(5));
-
-            if (!globalResult.IsAllowed)
+            try
             {
-                await RejectRequest(context, globalResult.RetryAfter);
-                return;
-            }
+                var globalResult = await rateLimiter.CheckLimitAsync(
+                    "Global", clientKey, 200, TimeSpan.FromMinutes(5));
 
-            if (policy != null)
-            {
-                var policyResult = await rateLimiter.CheckLimitAsync(
-                    policy, clientKey, permitLimit, window);
-
-                if (!policyResult.IsAllowed)
+                if (!globalResult.IsAllowed)
                 {
-                    await RejectRequest(context, policyResult.RetryAfter);
+                    await RejectRequest(context, globalResult.RetryAfter);
                     return;
                 }
+
+                if (policy != null)
+                {
+                    var policyResult = await rateLimiter.CheckLimitAsync(
+                        policy, clientKey, permitLimit, window);
+
+                    if (!policyResult.IsAllowed)
+                    {
+                        await RejectRequest(context, policyResult.RetryAfter);
+                        return;
+                    }
+                }
+            }
+            catch (RedisException ex)
+            {
+                _logger.LogError(ex,
+                    "Redis rate-limiting service is unavailable.");
+
+                context.Response.StatusCode =
+                    StatusCodes.Status503ServiceUnavailable;
+
+                context.Response.Headers["Retry-After"] = "5";
+
+                await context.Response.WriteAsJsonAsync(new
+                {
+                    status = 503,
+                    message = "Rate-limiting service is temporarily unavailable."
+                });
+
+                return;
             }
 
             await _next(context);
         }
 
-        private static (string? Policy, int PermitLimit, TimeSpan Window)GetPolicy(HttpContext context)
+        private static (string? Policy, int PermitLimit, TimeSpan Window) GetPolicy(HttpContext context)
         {
             var endpoint = context.GetEndpoint();
 

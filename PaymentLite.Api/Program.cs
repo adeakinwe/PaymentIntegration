@@ -181,14 +181,14 @@ builder.Services.AddAuthorization(options =>
 
 var app = builder.Build();
 
-// Test Redis connection
-var redis = app.Services.GetRequiredService<IConnectionMultiplexer>();
+// Test Redis connection ==> Redis failure gracefully handled in RedisMiddleware
+/* var redis = app.Services.GetRequiredService<IConnectionMultiplexer>();
 
 var database = redis.GetDatabase();
 
-await database.PingAsync();
+await database.PingAsync(); 
 
-app.Logger.LogInformation("Redis connection successful.");
+app.Logger.LogInformation("Redis connection successful."); */
 
 // Test Global Exception Handling
 app.UseExceptionHandler();
