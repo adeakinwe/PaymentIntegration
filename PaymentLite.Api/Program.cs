@@ -73,6 +73,9 @@ builder.Services.AddHealthChecks()
         tags: new[] { "ready" })
     .AddCheck<RabbitMqHealthCheck>(
         name: "rabbitmq",
+        tags: new[] { "ready" })
+    .AddCheck<RedisHealthCheck>(
+        "redis",
         tags: new[] { "ready" });
 
 builder.Services.AddHttpClient<IPaymentGateway, PaymentGateway>(
