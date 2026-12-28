@@ -52,19 +52,27 @@ builder.Services.AddSwaggerGen(options =>
     options.OperationFilter<AuthorizeCheckOperationFilter>();
 });
 
-//Get password AND Register DbContext
-string mysqlPassword = Environment.GetEnvironmentVariable("MYSQL_ROOT_PASSWORD") ?? throw new InvalidOperationException("Environment variable MYSQL_ROOT_PASSWORD is not set.");
+// DB configuration
+var mysqlPassword = builder.Configuration["MYSQL_ROOT_PASSWORD"];
 
-string connectionString = builder.Configuration.GetConnectionString("Conn") ?? "";
-
-//Inject password dynamically into connection string
-if (!string.IsNullOrWhiteSpace(mysqlPassword) && connectionString.Contains("__DB_PASSWORD__"))
+if (string.IsNullOrWhiteSpace(mysqlPassword))
 {
-    connectionString = connectionString.Replace("__DB_PASSWORD__", mysqlPassword);
+    throw new InvalidOperationException("MYSQL_ROOT_PASSWORD is not configured.");
 }
 
+var connectionString = builder.Configuration.GetConnectionString("Conn");
+
+if (string.IsNullOrWhiteSpace(connectionString) || !connectionString.Contains("__DB_PASSWORD__"))
+{
+    throw new InvalidOperationException("MySQL connection string is missing or invalid.");
+}
+
+connectionString = connectionString.Replace("__DB_PASSWORD__", mysqlPassword);
+
 builder.Services.AddDbContext<PaymentLiteDbContext>(options =>
-        options.UseMySql(connectionString, ServerVersion.AutoDetect(connectionString)));
+    options.UseMySql(
+        connectionString,
+        ServerVersion.AutoDetect(connectionString)));
 
 // Health Check
 builder.Services.AddHealthChecks()
@@ -78,6 +86,14 @@ builder.Services.AddHealthChecks()
         "redis",
         tags: new[] { "ready" });
 
+// HTTP Client
+var gatewaySecret = builder.Configuration["Gateway:SecretKey"];
+
+if (string.IsNullOrWhiteSpace(gatewaySecret))
+{
+    throw new InvalidOperationException("Gateway:SecretKey is not configured.");
+}
+
 builder.Services.AddHttpClient<IPaymentGateway, PaymentGateway>(
     client =>
     {
@@ -87,7 +103,7 @@ builder.Services.AddHttpClient<IPaymentGateway, PaymentGateway>(
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue(
                 "Bearer",
-                builder.Configuration["Gateway:SecretKey"]);
+                gatewaySecret);
 
         // Request timeout control by Polly.
         client.Timeout = Timeout.InfiniteTimeSpan;
@@ -151,9 +167,20 @@ builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
 
 // JWT Authentication configuration
 var jwtSettings = builder.Configuration.GetSection("Jwt");
-var jwtKey = jwtSettings.GetValue<string>("Key");
-if (string.IsNullOrEmpty(jwtKey))
-    throw new InvalidOperationException("Jwt:Key is not configured. Add it in appsettings.json.");
+
+var jwtKey = jwtSettings["Key"];
+var jwtIssuer = jwtSettings["Issuer"];
+var jwtAudience = jwtSettings["Audience"];
+
+if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32)
+{
+    throw new InvalidOperationException("Jwt:Key must be configured with at least 32 bytes.");
+}
+
+if (string.IsNullOrWhiteSpace(jwtIssuer) || string.IsNullOrWhiteSpace(jwtAudience))
+{
+    throw new InvalidOperationException("JWT issuer and audience must be configured.");
+}
 
 var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
 
@@ -170,8 +197,8 @@ builder.Services.AddAuthentication(options =>
         ValidateAudience = true,
         ValidateLifetime = true,
         ValidateIssuerSigningKey = true,
-        ValidIssuer = jwtSettings.GetValue<string>("Issuer"),
-        ValidAudience = jwtSettings.GetValue<string>("Audience"),
+        ValidIssuer = jwtIssuer,
+        ValidAudience = jwtAudience,
         IssuerSigningKey = key
     };
 });
